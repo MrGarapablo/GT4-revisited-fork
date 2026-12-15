@@ -222,6 +222,7 @@ car_detail = original    ; original (the game's own rule) | high (more while the
 generate_mod_lods = off  ; on: simpler far models made for detailed .glb mod cars without their own (car_detail original, high)
 draw_distance = original ; original (the game's visibility lists and far plane) | unlimited (full course scenery, proxies filtered)
 showroom_wheels = on     ; on | off (phones and tablets: off)
+engine_curve_peaks = off ; on: the car settings' engine curve marks each curve's peak and its rpm
 heat_haze = off          ; on | off (replays, as the three below)
 replay_vignette = on     ; on | off
 replay_trail = on        ; on | off

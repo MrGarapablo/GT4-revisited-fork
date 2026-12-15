@@ -588,11 +588,12 @@ private:
         SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), index.data(), int(index.size()));
     }
 
-    // (GT4R's own, not the program's) The engine curve page's graphs (setting's EngineCurbePopup, `Pane::Graph::power_gf`
+    // (GT4R's own, not the program's; with [video] engine_curve_peaks on) The engine curve page's graphs (setting's EngineCurbePopup, `Pane::Graph::power_gf`
     // and `torque_gf`): a dotted line from each curve's peak down to the engine speed axis, in the curve's colour, and the
     // engine speed there at its foot, read from the axis' ends (`Pane::minRPM`, `maxRPM`). The power's label on the axis,
     // the torque's a line above it, so that close peaks do not cover each other.
     void engine_peak(const LiveWidget& live, const Widget& w, const Rect& at, float opacity) {
+        if (!app_ || !app_->video().engine_curve_peaks) return; // ([video] engine_curve_peaks)
         const bool power = live.name == "power_gf";
         if (!power && live.name != "torque_gf") return;
         const LiveWidget* page = const_cast<LiveWidget&>(live).page();
