@@ -610,7 +610,9 @@ private:
         const LiveWidget* pane = live.parent_widget();
         for (; pane && !(lo = pane->child("minRPM")); pane = pane->parent_widget()) {}
         if (!pane || !(hi = pane->child("maxRPM"))) return;
-        const float rpm0 = std::strtof(lo->data.text("text").c_str(), nullptr), rpm1 = std::strtof(hi->data.text("text").c_str(), nullptr);
+        const std::optional<float> lo_rpm = menu::axis_number(lo->data.text("text")), hi_rpm = menu::axis_number(hi->data.text("text"));
+        if (!lo_rpm || !hi_rpm) return; // (an axis label that is not a plain number: no peak rather than a wrong one)
+        const float rpm0 = *lo_rpm, rpm1 = *hi_rpm;
         const menu::GraphFaceSettings g = menu::graph_face_settings(w);
         if (g.points.size() < 2 || rpm1 <= rpm0) return;
         size_t k = 0;
