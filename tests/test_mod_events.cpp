@@ -8,6 +8,7 @@
 #include "formats/png_writer.h"
 #include "base/game_random.h"
 #include "game/data/mod_events.h"
+#include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
 #include "vfs/mod_archive.h"
 #include "gt4r/formats/db/race_events.h"
@@ -854,4 +855,157 @@ TEST(mod_event_dealer_without_cars_disc) {
         CHECK(warned == (std::string(key) == "nosuchmaker"));
         CHECK(m.f->clean());
     }
+}
+
+TEST(mod_event_level_and_localized_ini) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    {
+        ModEventFlow m(*disc, "edge",
+                       "[event]\n"
+                       "title = Edge of the Road\n"
+                       "title.es = Borde del camino\n"
+                       "TITLE.fr = Bord de la route\n"
+                       "title.US = \n"
+                       "description = Default description\n"
+                       "description.ES = Descripcion en espanol\n"
+                       "description.gb = British description ; inline comment\n"
+                       "level = Hard\n"
+                       "league = rally\n"
+                       "[field]\nopponents = civic_sir2_92\n"
+                       "[race1]\ncourse = grandcanyon\nlaps = 2\n");
+        CHECK(m.f->gt_mode_with_a_car());
+        const auto& ev = menu::natives_of(*m.f->rt)->db().db->mod_events();
+        CHECK(ev.series().size() == 1 && ev.statuses().size() == 1);
+        if (ev.series().size() == 1) {
+            const db::ModEventSeries& s = ev.series()[0];
+            CHECK(s.level == "hard");
+            CHECK(s.series == "rh_x_m_edge_h");
+            CHECK(s.titles.size() == 2);
+            CHECK(s.titles.at("ES") == "Borde del camino");
+            CHECK(s.titles.at("FR") == "Bord de la route");
+            CHECK(s.descriptions.size() == 2);
+            CHECK(s.descriptions.at("ES") == "Descripcion en espanol");
+            CHECK(s.descriptions.at("GB") == "British description");
+            CHECK(ev.statuses()[0].warnings.empty());
+        }
+    }
+    {
+        ModEventFlow m(*disc, "bad",
+                       "[event]\n"
+                       "title = Bad Level\n"
+                       "level = extreme\n"
+                       "league = rally\n"
+                       "[field]\nopponents = civic_sir2_92\n"
+                       "[race1]\ncourse = grandcanyon\nlaps = 2\n");
+        CHECK(m.f->gt_mode_with_a_car());
+        const auto& ev = menu::natives_of(*m.f->rt)->db().db->mod_events();
+        CHECK(ev.series().size() == 1 && ev.statuses().size() == 1);
+        if (ev.series().size() == 1) {
+            const db::ModEventSeries& b = ev.series()[0];
+            CHECK(b.level.empty());
+            CHECK(b.series == "rh_x_m_bad");
+            CHECK(std::any_of(ev.statuses()[0].warnings.begin(), ev.statuses()[0].warnings.end(),
+                              [](const std::string& w) { return w.find("unknown level") != std::string::npos; }));
+        }
+    }
+}
+
+TEST(mod_event_series_stem_level) {
+    // Empty level keeps legacy behavior verbatim.
+    CHECK(db::series_stem("rally", "m", "edge_e") == "rh_x_m_edge_x");
+    CHECK(db::series_stem("rally", "m", "edge_n") == "rh_x_m_edge_x");
+    CHECK(db::series_stem("rally", "m", "edge_h") == "rh_x_m_edge_x");
+    const std::string long_legacy = db::series_stem("rally", "enth_rally", "super_long_rally_event_name");
+    CHECK(long_legacy.size() == 26);
+
+    // Non-empty level preserves suffix and strips existing _e/_n/_h before appending.
+    CHECK(db::series_stem("rally", "m", "edge", "easy") == "rh_x_m_edge_e");
+    CHECK(db::series_stem("rally", "m", "edge", "normal") == "rh_x_m_edge_n");
+    CHECK(db::series_stem("rally", "m", "edge", "hard") == "rh_x_m_edge_h");
+    CHECK(db::series_stem("rally", "m", "edge_e", "easy") == "rh_x_m_edge_e");
+    CHECK(db::series_stem("rally", "m", "edge_n", "hard") == "rh_x_m_edge_h");
+
+    // Long names truncate base to 24 chars (16 + '_' + 7 hex) and append _e/_n/_h (total 26).
+    const std::string raw = "rh_x_enth_rally_super_long_rally_event_name";
+    char expected_tail[16];
+    std::snprintf(expected_tail, sizeof expected_tail, "_%07x", db::mod_row_id(raw, "SERIES", 0) & 0x0FFFFFFFu);
+    const std::string expected_hard = raw.substr(0, 16) + expected_tail + "_h";
+    const std::string got_hard = db::series_stem("rally", "enth_rally", "super_long_rally_event_name_e", "hard");
+    CHECK(got_hard.size() == 26);
+    CHECK(got_hard == expected_hard);
+    CHECK(got_hard.ends_with("_h"));
+
+    // Exact match with toolkit's nombre_serie() for enth_rally examples.
+    CHECK(db::series_stem("rally", "enth_rally", "11_edge_facil", "easy") == "rh_x_enth_rally__41a1b0b_e");
+    CHECK(db::series_stem("rally", "enth_rally", "21_edge_normal", "normal") == "rh_x_enth_rally__b4faeb2_n");
+    CHECK(db::series_stem("rally", "enth_rally", "31_edge_dificil", "hard") == "rh_x_enth_rally__399cbf4_h");
+}
+
+TEST(mod_event_translate_localized) {
+    menu::RuntimeConfig cfg;
+    cfg.language = "ES";
+    menu::Runtime rt([](const std::string&) { return std::optional<Bytes>(); }, cfg);
+    rt.add_text("EventName", "k", "Default Title");
+    rt.add_localized_text("EventName", "k", "es", "Titulo ES");
+    rt.add_localized_text("EventName", "k", "us", "Title US");
+
+    const Value nil;
+    CHECK(rt.translate(nil, "EventName", "k") == "Titulo ES");
+    rt.set_language("US");
+    CHECK(rt.translate(nil, "EventName", "k") == "Title US");
+    rt.set_language("GB");
+    CHECK(rt.translate(nil, "EventName", "k") == "Title US"); // GB -> US fallback
+    rt.set_language("FR");
+    CHECK(rt.translate(nil, "EventName", "k") == "Default Title"); // fallback to add_text
+
+    // US -> GB fallback when only GB is defined.
+    rt.add_text("EventInfo", "k", "Default Info");
+    rt.add_localized_text("EventInfo", "k", "GB", "Info GB");
+    rt.set_language("US");
+    CHECK(rt.translate(nil, "EventInfo", "k") == "Info GB");
+    rt.set_language("DE");
+    CHECK(rt.translate(nil, "EventInfo", "k") == "Default Info");
+}
+
+TEST(disc_mod_event_level_and_localized) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    ModEventFlow m(*disc, "edge_h",
+                   "[event]\n"
+                   "title = Edge of the Road\n"
+                   "title.ES = Borde del camino\n"
+                   "title.US = Edge Road US\n"
+                   "description = Default Desc\n"
+                   "description.ES = Descripcion ES\n"
+                   "level = hard\n"
+                   "league = rally\n"
+                   "[field]\nopponents = civic_sir2_92\n"
+                   "[race1]\ncourse = grandcanyon\nlaps = 1\n");
+    CHECK(m.f->gt_mode_with_a_car());
+    script::Vm& vm = m.f->rt->vm();
+    const std::string stem = "rh_x_m_edge_h";
+    const std::string code = stem + "_0001";
+    const Value level_args[1] = {Value::string(code)};
+    const Value level = vm.call(vm.lookup("GTmodeProject::getEventLevelByRaceCode"), level_args);
+    CHECK(level.kind == script::Kind::String && level.as_string() == "h");
+
+    const Value text_args[3] = {m.f->rt->context(), vm.lookup("GTmodeProject::EventHallRoot"), Value::string(code)};
+    const Value name_fn = vm.lookup("GTmodeProject::getEventNameByRaceCode");
+    const Value title_fn = vm.lookup("GTmodeProject::getEventNameByRaceCodeForTitle");
+    const Value desc_fn = vm.lookup("GTmodeProject::getEventDescriptionByRaceCode");
+    auto check_lang = [&](const char* lang, const char* expected_name, const char* expected_desc) {
+        m.f->rt->set_language(lang);
+        const Value name = vm.call(name_fn, text_args);
+        const Value title = vm.call(title_fn, text_args);
+        const Value desc = vm.call(desc_fn, text_args);
+        CHECK(name.to_string() == expected_name);
+        CHECK(title.to_string() == expected_name);
+        CHECK(desc.to_string() == expected_desc);
+    };
+    check_lang("US", "Edge Road US", "Default Desc");
+    check_lang("GB", "Edge Road US", "Default Desc");
+    check_lang("ES", "Borde del camino", "Descripcion ES");
+    check_lang("FR", "Edge of the Road", "Default Desc");
+    CHECK(m.f->clean());
 }

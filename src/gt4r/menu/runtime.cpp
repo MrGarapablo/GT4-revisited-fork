@@ -568,10 +568,28 @@ bool Runtime::cursor_visible() const { return vm_->attribute(render_context_, "c
 
 float Runtime::fade_cover() const { return transition_cover(vm_->attribute(render_context_, "transition")); }
 
+void Runtime::add_localized_text(const std::string& page, const std::string& key, const std::string& lang, const std::string& text) {
+    if (page.empty() || lang.empty()) return;
+    std::string upper = lang;
+    for (char& c : upper) c = char(std::toupper(static_cast<unsigned char>(c)));
+    added_localized_text_[page][key][upper] = text;
+}
+
 std::string Runtime::translate(const Value& module, const std::string& page, const std::string& key) {
-    if (!page.empty())
+    if (!page.empty()) {
+        if (const auto p = added_localized_text_.find(page); p != added_localized_text_.end())
+            if (const auto k = p->second.find(key); k != p->second.end()) {
+                std::string lang = config_.language;
+                for (char& c : lang) c = char(std::toupper(static_cast<unsigned char>(c)));
+                if (const auto t = k->second.find(lang); t != k->second.end()) return t->second;
+                if (lang == "GB" || lang == "US") {
+                    const char* alt = lang == "GB" ? "US" : "GB";
+                    if (const auto t = k->second.find(alt); t != k->second.end()) return t->second;
+                }
+            }
         if (const auto p = added_text_.find(page); p != added_text_.end())
             if (const auto t = p->second.find(key); t != p->second.end()) return t->second;
+    }
     const auto m = module.as<script::Module>();
     const auto live = module.as<LiveWidget>();
     Project* project = live && live->page() ? project_of(*live->page()) : live && live.get() == common_widget_.get() ? common_.get() : project_.get();
