@@ -82,6 +82,9 @@ struct ModCarDef {
     std::array<std::string, 3> model_time; // day, eve, night
     std::string wheel;
     float model_lower_mm = 0;
+    // [model] driver = left | right: the seat the driver borrowed from the body car sits in (its figure, wheel and pedals moved
+    // across to the other seat, as the co-driver is, when the body car's is on the other side). Unset: the body car's seat.
+    std::optional<bool> driver_left;
     struct ExhaustSpec {
         std::array<float, 3> pos{0, 0, 0};  // glTF frame (m, origin on ground, front +z)
         std::array<float, 3> dir{0, 0, -1}; // glTF frame (default: straight back)

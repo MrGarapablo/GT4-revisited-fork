@@ -345,7 +345,11 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "eve") d.model_time[1] = v;
                 else if (key == "night") d.model_time[2] = v;
                 else if (key == "wheel") d.wheel = v;
-                else if (key == "lower_mm") {
+                else if (key == "driver") {
+                    if (v == "left") d.driver_left = true;
+                    else if (v == "right") d.driver_left = false;
+                    else return fail("[model] driver: 'left' or 'right', not '" + v + "'");
+                } else if (key == "lower_mm") {
                     if (const auto n = num()) d.model_lower_mm = float(*n);
                 } else if (key == "exhaust") {
                     d.exhausts.clear();
