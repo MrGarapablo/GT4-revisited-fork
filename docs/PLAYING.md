@@ -361,7 +361,7 @@ on its body car's model takes that model's names; one with a body of its own, it
 `mods/<label>/`, in any of its paints). A
 picture's transparency is how much of the paint shows through. A car's liveries follow its own paints in every list of
 its colors (Arcade's color page, Gran Turismo mode's dealers, which sell the car in one, the online lobby, Quick Race, the event
-creator), and the player's car and its opponents wear one in races, the lobby's picture and
+creator), and the player's car and its opponents wear one in races (an opponent whose paint the race chooses draws among its paints and liveries), the lobby's picture and
 the menus' showroom; its farther levels of detail take the livery from the nearest. A **color** is a `livery.ini` (or a
 `liveries/<name>.ini`) with `color = #RRGGBB` and no pictures, and `finish = N` the car's paint whose finish it takes (none:
 the paint nearest in color); it is that paint with its main color (the one most of the paint is, on a paint of two colors)
@@ -395,7 +395,7 @@ why one is not in the game, and what of its file this game does otherwise.
   over a number of laps (Grand Valley 300 km and Citta d'Aria's first rally race on the US disc), and the Sunday Cup
   elsewhere). Without a `picture`, the event's flyer is its base race's. There is no
   entry fee, as for the game's own events. `prize_cars`: one to four cars, each `label` or `label:paint`
-  (without a paint, a random one), given on the map's present page. One car is given as the game's own events' cars are:
+  (without a paint, a random one of its paints and installed liveries), given on the map's present page. One car is given as the game's own events' cars are:
   on every win of a championship, once for single races. Two to four go to Gran Turismo 3's roulette, which this game's
   own events don't have: it stops on one of them, the car you get, on every win of the championship or of an event of one
   race (a car named twice comes up twice as often). With Spec II's prize car randomizer on there is no roulette: that draw
