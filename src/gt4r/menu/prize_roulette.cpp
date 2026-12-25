@@ -5,6 +5,7 @@
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/runtime_internal.h"
+#include "gt4r/race/car_liveries.h"
 #include "gt4r/race/car_spec.h"
 
 #include <algorithm>
@@ -59,7 +60,8 @@ std::shared_ptr<PrizeRoulette> draw(GameNatives& n, Runtime& rt, const db::ModEv
             if (length > 1 && length < 12) z.length_mm = int(length * 1000);
             if (height > 0.5f && height < 4) z.height_mm = int(height * 1000);
         }
-        r->cars.push_back({car, paint < 0 ? std::min(int(random.next01() * float(paints)), paints - 1) : std::min(paint, paints - 1)});
+        r->cars.push_back({car, paint < 0 ? std::min(int(random.next01() * float(paints)), paints - 1)
+                                 : race::livery_of_pick(*n.db().db, car, paint) ? paint : std::min(paint, paints - 1)});
     }
     const int count = int(r->cars.size());
     r->won = std::min(int(random.next01() * float(count)), count - 1);

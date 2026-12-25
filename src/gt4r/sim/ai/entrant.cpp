@@ -1,6 +1,7 @@
 #include "gt4r/sim/ai/entrant.h"
 
 #include "base/ee_float.h"
+#include "gt4r/race/car_liveries.h"
 
 #include <algorithm>
 
@@ -96,7 +97,9 @@ bool opponent_equipment(db::SpecDb& db, const Program& program, const db::Oppone
         if (const std::optional<EntrySettings> s = EntrySettings::read(params->row(o.param_id))) s->apply(out, true);
     computed_gears(db, program, out);
     // 0x445880: a paint the car has (-1 as well: 0xFF, the race's choice).
-    if (o.paint < paint_count(db, out)) out.set_b(0x18, u8(o.paint));
+    const db::Labels* labels = db.labels("GENERIC_CAR");
+    const std::string* label = labels ? labels->label(o.car_id) : nullptr;
+    if (o.paint < paint_count(db, out) || (label && race::livery_of_pick(db, *label, o.paint))) out.set_b(0x18, u8(o.paint));
     return true;
 }
 
@@ -108,7 +111,8 @@ bool entry_equipment(db::SpecDb& db, const Program& program, const db::RaceEvent
                 return opponent_equipment(db, program, *o, out);
             }
     if (!stock_car(db, program, g.car, out)) return false;
-    if (g.paint >= 0 && g.paint < paint_count(db, out)) out.set_b(0x18, u8(g.paint));
+    // (or one of its liveries, past its own paints: race/car_liveries.h)
+    if (g.paint >= 0 && (g.paint < paint_count(db, out) || race::livery_of_pick(db, g.car, g.paint))) out.set_b(0x18, u8(g.paint));
     return true;
 }
 

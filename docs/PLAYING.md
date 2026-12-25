@@ -360,7 +360,8 @@ textures of the car's body in that paint (*Save the game's textures* writes them
 on its body car's model takes that model's names; one with a body of its own, its `.glb`'s images' (written under
 `mods/<label>/`, in any of its paints). A
 picture's transparency is how much of the paint shows through. A car's liveries follow its own paints in every list of
-its colors (Arcade's color page, the online lobby, Quick Race, the event creator), and the car wears one in races, the lobby's picture and
+its colors (Arcade's color page, Gran Turismo mode's dealers, which sell the car in one, the online lobby, Quick Race, the event
+creator), and the player's car and its opponents wear one in races, the lobby's picture and
 the menus' showroom; its farther levels of detail take the livery from the nearest. A **color** is a `livery.ini` (or a
 `liveries/<name>.ini`) with `color = #RRGGBB` and no pictures, and `finish = N` the car's paint whose finish it takes (none:
 the paint nearest in color); it is that paint with its main color (the one most of the paint is, on a paint of two colors)

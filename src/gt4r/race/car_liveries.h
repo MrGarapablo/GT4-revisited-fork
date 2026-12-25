@@ -68,6 +68,9 @@ void colour_mod_body(std::optional<ModCarBody>& body, const CarPaint& paint);
 // A car's installed liveries, in the order its color lists show them after its own paints (paint choice own count + k).
 std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, const std::string& label);
 
+// The livery of a paint choice (null: one of the car's own paints, or past the liveries).
+const gt3r::race::CustomPaint* livery_of_pick(db::SpecDb& db, const std::string& label, int pick);
+
 // Arcade's color page leaves a car's last paint out when the car table says so (GENERIC_CAR +0x12 bit 2) and lists the car's
 // liveries right after the paints it shows. The paint choice of a place on that page, and the place of a paint choice (both
 // unchanged for the paints themselves).

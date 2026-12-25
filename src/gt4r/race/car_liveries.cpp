@@ -204,6 +204,13 @@ std::vector<const gt3r::race::CustomPaint*> listed_liveries(db::SpecDb& db, cons
     return out;
 }
 
+const gt3r::race::CustomPaint* livery_of_pick(db::SpecDb& db, const std::string& label, int pick) {
+    const int own = int(car_paints(db, label).size());
+    if (pick < own) return nullptr;
+    const std::vector<const gt3r::race::CustomPaint*> l = listed_liveries(db, label);
+    return size_t(pick - own) < l.size() ? l[size_t(pick - own)] : nullptr;
+}
+
 int paints_shown(db::SpecDb& db, const std::string& label) {
     const int n = int(car_paints(db, label).size());
     const db::Labels* labels = db.labels("GENERIC_CAR");
