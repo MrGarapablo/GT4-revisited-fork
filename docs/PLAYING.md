@@ -402,9 +402,9 @@ why one is not in the game, and what of its file this game does otherwise.
   mod cars of another mod, ones sold at no dealer (`[dealer] for_sale = no`) too: a car pack and an event pack together.
 - **Languages**: `title.<code>` and `description.<code>` are the event's title and description in one language of the
   menus: `JP`, `US`, `GB`, `FR`, `DE`, `IT`, `ES`, `PT`, `KR`, `CN` or `TW` (GT3 Revisited's `BR`, `GR` and `SP` also work), in
-  any case. The menus show their language's, and change with the language setting; British and US English stand in for
-  each other; every other language shows `title` and `description`. An unknown code is left out, and the Mods screen
-  says so. GT3 Revisited reads the same keys.
+  any case. The menus show the translation for the selected language when available. US and British English can fall
+  back to each other. A missing translation uses `title` or `description`. The Mods screen warns about unknown codes.
+  Save the file as UTF-8. GT3 Revisited reads the same keys.
 - **`level`** (`easy`, `normal`, `hard`, Rally events only): the ticket and the event's page show the game's own translated
   difficulty label, as on the game's rally events, so the ticket's picture needs no text. In another hall it is left out
   with a warning. Files of one event at several levels (`edge_e.ini`, `edge_n.ini`, `edge_h.ini`) share its title. The

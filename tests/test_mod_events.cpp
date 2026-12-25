@@ -978,7 +978,7 @@ TEST(disc_mod_event_level_and_localized) {
                    "title.ES = Borde del camino\n"
                    "title.US = Edge Road US\n"
                    "description = Default Desc\n"
-                   "description.ES = Descripcion ES\n"
+                   "description.ES = Descripci\xC3\xB3n ES\n"
                    "level = hard\n"
                    "league = rally\n"
                    "[field]\nopponents = civic_sir2_92\n"
@@ -1006,7 +1006,7 @@ TEST(disc_mod_event_level_and_localized) {
     };
     check_lang("US", "Edge Road US", "Default Desc");
     check_lang("GB", "Edge Road US", "Default Desc");
-    check_lang("ES", "Borde del camino", "Descripcion ES");
+    check_lang("ES", "Borde del camino", "Descripci\xC3\xB3n ES");
     check_lang("FR", "Edge of the Road", "Default Desc");
     CHECK(m.f->clean());
 }
