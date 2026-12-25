@@ -340,7 +340,8 @@ TEST(driver_other_side_disc) {
             if (!car::CarFile::is_car(file)) continue;
             const rp::Cockpit c = rp::read_posture_cockpit(file, false);
             if (rp::figure_class(c.kind) == rp::FigureClass::None) continue;
-            std::vector<rp::Cockpit> seats{c, rp::read_posture_cockpit(file, true)};
+            const rp::Cockpit co = rp::read_posture_cockpit(file, true);
+            std::vector<rp::Cockpit> seats{c, co};
             const bool on_left = c.seat.x < rp::f(0);
             left += on_left;
             if (!rp::seat_driver(seats, !on_left)) {
@@ -355,7 +356,9 @@ TEST(driver_other_side_disc) {
             for (const auto& [a, b] : std::initializer_list<std::pair<rp::V3, rp::V3>>{{m.wheel, c.wheel}, {m.pedal[0], c.pedal[0]}, {m.pedal[1], c.pedal[1]}})
                 CHECK(std::fabs((a.x - m.seat.x).host() - (b.x - c.seat.x).host()) < 1e-5f && a.y == b.y && a.z == b.z);
             CHECK(m.lever.x.host() == -c.lever.x.host() && m.lever.y == c.lever.y && m.lever.z == c.lever.z);
-            CHECK(std::fabs(seats[1].seat.x.host() - s) < 0.02f); // the co-driver's seat, the program's other one: where the driver sat
+            // The co-driver's seat (the program's other one, its own place on some cars) mirrored too: on the driver's old side.
+            CHECK(std::fabs(seats[1].seat.x.host() + co.seat.x.host()) < 1e-6f);
+            CHECK(co.seat.x == rp::f(0) || (seats[1].seat.x < rp::f(0)) == (c.seat.x < rp::f(0)) || (co.seat.x < rp::f(0)) == (c.seat.x < rp::f(0)));
             // The hand toward the lever: the same one relative to the seat's side wherever the wheel's small offset cannot decide.
             const float lw = c.lever.x.host() - c.wheel.x.host(), ws = c.wheel.x.host() - s;
             if (std::fabs(lw) > 2 * std::fabs(ws) + 1e-4f) {
