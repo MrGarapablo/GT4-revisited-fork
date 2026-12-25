@@ -448,16 +448,16 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
             if (!known) warn("[" + sec.name + "] unknown key '" + key_raw + "'");
         }
     }
+    if (d.driver_left() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
+        d.model_time[1].empty() && d.model_time[2].empty())
+        warn(std::string(d.model_driver_left ? "[model] driver" : "[car] driver_side") +
+             ": only a body of the mod's own ([model]) moves the driver; the body car's seat is kept");
     if (!d.paints.empty() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
         d.model_time[1].empty() && d.model_time[2].empty()) {
         warn("[paints]: only a body of the mod's own ([model]) takes them; the body car's paints are kept");
         d.paints.clear();
     }
     if (d.paints.size() > 64) return fail("[paints]: at most 64");
-    if (d.driver_left() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
-        d.model_time[1].empty() && d.model_time[2].empty())
-        warn(std::string(d.model_driver_left ? "[model] driver" : "[car] driver_side") +
-             ": only a body of the mod's own ([model]) moves the driver; the body car's seat is kept");
     if (!d.wheel.empty() && !gt3r::valid_wheel_label(d.wheel)) {
         warn("[model] wheel \"" + d.wheel + "\": a wheel label is 1 to 32 characters of a-z, 0-9 and _; the body car's wheels are kept");
         d.wheel.clear();
