@@ -138,6 +138,27 @@ TEST(mod_car_file) {
     CHECK(!db::parse_mod_car(base + "[raw.SUSPENSION.bad]\n0x34 = 80\n", &error));
     CHECK(!db::parse_mod_car(base + "[model]\nexhaust = 1 2\n", &error));
     CHECK(!db::parse_mod_car(base + "[model]\nwing = 0 1 -2 0\n", &error));
+    // The driver's side: [model] driver, else [car] driver_side (the other game's key), any case; nothing else.
+    {
+        const auto side = [&](const std::string& text) {
+            const auto d = db::parse_mod_car(text, &error);
+            CHECK(d);
+            return d ? d->driver_left() : std::nullopt;
+        };
+        CHECK(!side(base));
+        CHECK(side(base + "[model]\ndriver = left\n") == true && side(base + "[model]\ndriver = Right\n") == false);
+        CHECK(side(base + "driver_side = LEFT\n") == true && side(base + "driver_side = right\n") == false);
+        CHECK(side(base + "driver_side = left\n[model]\ndriver = right\n") == false);
+        CHECK(side("[model]\ndriver = left\n" + base) == true); // ([model] first in the file: it still counts)
+        CHECK(!db::parse_mod_car(base + "[model]\ndriver = middle\n", &error) && error.find("driver") != std::string::npos);
+        CHECK(!db::parse_mod_car(base + "driver_side = both\n", &error) && error.find("driver_side") != std::string::npos);
+        std::vector<std::string> warnings;
+        CHECK(db::parse_mod_car(base + "[model]\ndriver = left\n", &error, &warnings));
+        CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("body of the mod's own") != std::string::npos; }));
+        warnings.clear();
+        CHECK(db::parse_mod_car(base + "[model]\nfile = a.glb\ndriver = left\n", &error, &warnings));
+        CHECK(std::none_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("driver") != std::string::npos; }));
+    }
     // A row's id is the label's, whatever else is loaded.
     CHECK(db::mod_row_id("a", "GENERIC_CAR", 0) == db::mod_row_id("a", "GENERIC_CAR", 0));
     CHECK(db::mod_row_id("a", "GENERIC_CAR", 0) != db::mod_row_id("b", "GENERIC_CAR", 0));
@@ -810,10 +831,10 @@ TEST(mod_car_body) {
 
     std::string list = write_car("gt4r_test_own_26.ini", "[car]\nlabel = gt4r_test_own_26\nname = Own `26\ndonor = impreza_wrx_sti_00\n"
                                                           "model = rx8_03\n[body]\nlength_mm = 4800\nwheelbase_mm = 2850\n"
-                                                          "[model]\nfile = models/own.glb\nlower_mm = 10\n"
+                                                          "driver_side = right\n[model]\nfile = models/own.glb\nlower_mm = 10\ndriver = left\n"
                                                          "[material.paint]\nreflection = 1\n"
                                                          "[paints]\nRed = #FF0000\nPearl White = #E7E5DF\nBlue = #0000FF\n");
-    list += write_car("gt4r_test_long_26.ini", "[car]\nlabel = gt4r_test_long_26\nname = Long `26\ndonor = impreza_wrx_sti_00\n"
+    list += write_car("gt4r_test_long_26.ini", "[car]\nlabel = gt4r_test_long_26\nname = Long `26\ndonor = impreza_wrx_sti_00\ndriver_side = left\n"
                                                "[body]\nlength_mm = 5200\nwheelbase_mm = 3100\nheight_mm = 1250\n");
     list += write_car("gt4r_test_same_26.ini", "[car]\nlabel = gt4r_test_same_26\nname = Same `26\ndonor = impreza_wrx_sti_00\n"
                                                "[body]\nlength_mm = 5200\n[paints]\nRed = #FF0000\n");
@@ -859,9 +880,20 @@ TEST(mod_car_body) {
         CHECK(other.key() != own->key());
     }
     if (own && own->paint) CHECK(std::fabs((*own->paint)[0] - 0xE7 / 255.0f) < 1e-6f);
+    // Its driver's side: [model] driver over [car] driver_side, and only for a body of its own (a stretched body car keeps its seat).
+    CHECK(own && own->driver_left && *own->driver_left);
+    if (own) {
+        race::ModCarBody right = *own, unset = *own;
+        right.driver_left = false, unset.driver_left.reset();
+        CHECK(right.key() != own->key() && unset.key() != own->key() && unset.key() != right.key());
+    }
+    for (const db::ModCarStatus& s : sdb.mod_cars().statuses())
+        if (s.label == "gt4r_test_long_26")
+            CHECK(std::any_of(s.warnings.begin(), s.warnings.end(), [](const std::string& w) { return w.find("driver_side") != std::string::npos; }));
     // Stretched: from the donor's dimensions to the car's.
     const std::optional<race::ModCarBody> longer = race::mod_car_body(sdb, "gt4r_test_long_26", false, 0, 0);
     CHECK(longer && !longer->glb && longer->fit);
+    CHECK(longer && !longer->driver_left);
     if (longer && longer->fit) {
         CHECK(longer->fit->to_length == 5200 && longer->fit->to_wheelbase == 3100 && longer->fit->to_height == 1250);
         CHECK(std::fabs(longer->fit->to_width - longer->fit->from_width) < 1); // (the width the donor's)

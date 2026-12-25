@@ -82,9 +82,6 @@ struct ModCarDef {
     std::array<std::string, 3> model_time; // day, eve, night
     std::string wheel;
     float model_lower_mm = 0;
-    // [model] driver = left | right: the seat the driver borrowed from the body car sits in (its figure, wheel and pedals moved
-    // across to the other seat, as the co-driver is, when the body car's is on the other side). Unset: the body car's seat.
-    std::optional<bool> driver_left;
     struct ExhaustSpec {
         std::array<float, 3> pos{0, 0, 0};  // glTF frame (m, origin on ground, front +z)
         std::array<float, 3> dir{0, 0, -1}; // glTF frame (default: straight back)
@@ -95,6 +92,10 @@ struct ModCarDef {
     };
     std::vector<ExhaustSpec> exhausts; // [model] exhaust: exhaust ends in glTF frame
     std::optional<WingSpec> wing;      // [model] wing: fitted wing mount and width in glTF frame
+    // The side the driver borrowed from the body car sits on in a body of the mod's own (true left): [model] driver, else
+    // [car] driver_side (the other game's key, which this game reads the same way); unset: the body car's side.
+    std::optional<bool> model_driver_left, car_driver_left;
+    std::optional<bool> driver_left() const { return model_driver_left ? model_driver_left : car_driver_left; }
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;

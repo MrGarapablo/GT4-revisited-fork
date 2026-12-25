@@ -101,7 +101,7 @@ std::optional<ModCarBody> mod_car_body(db::SpecDb& db, const std::string& label,
             out.glb = std::make_shared<const Bytes>(std::move(*f));
             out.glb_path = path;
             out.lower = d->model_lower_mm * 0.001f;
-            out.driver_left = d->driver_left;
+            out.driver_left = d->driver_left();
             out.lamps = d->lamps;
             for (const db::ModCarDef::ExhaustSpec& e : d->exhausts) out.exhausts.push_back({e.pos, e.dir});
             if (d->wing) out.wing = ModCarBody::WingSpec{d->wing->pos, d->wing->width};
