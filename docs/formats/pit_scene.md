@@ -29,11 +29,14 @@ u8 held at its end, u32 -> name, s32 number). A caller's clock runs through it w
 an entry whose number is the wanted one, or past it, holds (at its end, or round its loop); one whose number has been
 passed is left at its end (mode 0), as soon as its loop allows (1) or at once (2). `fn_00429AD8`: where the first entry of
 a number begins. Several clips in an entry are blended by the caller's place between them (`fn_0042C348`; turns between
-their quaternions) or picked (the cameras). A clip has events (+0x16 u16, +0x1C: 0x10 bytes each: u32 -> name, u16 times,
+their quaternions) or picked (the cameras). A clip's channel (u32 segments n, 8 bytes, n x u32 -> keys) is n runs of
+keys one after another in time, each from its own start and first value, 1/60 s apart: the right front and the rear tire
+men's wheels are kept in two or three (still, carried, still), the left front man's in one. A clip has events (+0x16 u16, +0x1C: 0x10 bytes each: u32 -> name, u16 times,
 u32 -> {f32 time, f32 value}): `fn_00429740` sums a name's events between two times.
 
 The tires' men: `tiremanLF_1seq` .. `RR`: wait (number 0), stand ready (1), work to the end (2), with the named entries
-`release`, `fix`, `tire_end`. Between an entry's two clips by the tire: `1 - (2 R - 0.456) / 0.371`, kept in 0 .. 1 (R its
+`release`, `fix`, `tire_end`; the entries numbered 0, 1 and 2 are marks of two frames (1/30 s), a man waiting at
+one holding it (ours: at its first frame, since a clock stepped by 1/60 s turns between the two). Between an entry's two clips by the tire: `1 - (2 R - 0.456) / 0.371`, kept in 0 .. 1 (R its
 radius, m). The fuel man: `fuelman_1seq` with a reversed entry `refuel`. The sign: `lollipopman_1seq`.
 
 ## The stages

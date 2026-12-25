@@ -363,6 +363,9 @@ void PitScene::step(std::span<const Car> cars, int shown, float dt, const std::f
             if (!move || m.idle) continue;
             const float before = m.time;
             m.time = q.advance(before, dt, want);
+            // Waiting at the stage's mark: the marks are entries of two frames (1/30 s) whose clips end where the next movement
+            // begins, so stepping 1/60 s at a time turns between their two frames; the man holds the first.
+            if (const auto* e = q.at(m.time); e && e->number == want && e->duration < 0.05f) m.time = e->start;
             if (k < 4) {
                 // The air hose's swing (0x3CF938), pushed by the motion's own values.
                 const auto p = pose_of(c, k);
