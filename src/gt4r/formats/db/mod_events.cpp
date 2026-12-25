@@ -187,6 +187,7 @@ ModEventHall mod_event_hall(const std::string& league) {
 
 ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
     ModEvents out;
+    std::map<std::string, std::string> codes, title_names; // series and levelled title names -> the file that has them
     const Labels* races = db.labels("RACE");
     const Labels* courses = db.labels("COURSE");
     const Labels* cars = db.labels("GENERIC_CAR");
@@ -284,41 +285,18 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             fail("the file is not read");
             continue;
         }
-        const std::string_view ini_text(reinterpret_cast<const char*>(text->data()), text->size());
         std::string error;
-        const std::optional<gt3r::data::ModEventDef> def =
-            gt3r::data::parse_mod_event(ini_text, id, &error, &st.warnings);
+        const std::optional<gt3r::data::ModEventDef> def = gt3r::data::parse_mod_event(
+            std::string_view(reinterpret_cast<const char*>(text->data()), text->size()), id, &error, &st.warnings);
         if (!def) {
             fail(error);
             continue;
         }
-        // GT4-only [event] keys: native rally difficulty level and per-language title/description overrides.
-        std::string event_level;
-        std::map<std::string, std::string> event_titles, event_descriptions;
-        {
-            gt3r::IniDocument ini = gt3r::IniDocument::parse(ini_text);
-            ini.drop_value_comments();
-            if (const gt3r::IniDocument::Section* ev_sec = ini.find("event")) {
-                auto upper = [](std::string_view sv) {
-                    std::string r(sv);
-                    for (char& c : r) c = char(std::toupper(static_cast<unsigned char>(c)));
-                    return r;
-                };
-                for (const auto& [k, v] : ev_sec->entries) {
-                    const std::string lk = gt3r::to_lower(k);
-                    const std::string val(gt3r::trim(v));
-                    if (val.empty()) continue;
-                    if (lk == "level") {
-                        const std::string ll = gt3r::to_lower(val);
-                        if (ll == "easy" || ll == "normal" || ll == "hard") event_level = ll;
-                        else st.warnings.push_back("[event] level: unknown level '" + val + "'");
-                    } else if (lk.rfind("title.", 0) == 0 && k.size() > 6) {
-                        event_titles[upper(std::string_view(k).substr(6))] = val;
-                    } else if (lk.rfind("description.", 0) == 0 && k.size() > 12) {
-                        event_descriptions[upper(std::string_view(k).substr(12))] = val;
-                    }
-                }
-            }
+        // The difficulty label is a rally ticket's: another hall's page has none to show.
+        std::string event_level = def->level;
+        if (!event_level.empty() && mod_event_hall(def->league) != ModEventHall::Rally) {
+            st.warnings.push_back("[event] level: only Rally events show a difficulty level; left out");
+            event_level.clear();
         }
         if (mod_event_hall(def->league) == ModEventHall::Dealer) {
             const std::string key = dealer_key(def->league);
@@ -338,6 +316,22 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             }
         }
         st.series = series_stem(def->league, mod, id, event_level);
+        // The codes (and a levelled event's title name, its series less the level) are the event's in the save and the
+        // menus' texts: a later file that comes out the same is refused, the first keeping them. Levelled events of one
+        // base (`edge_e`, `edge_h`) share its title name.
+        const std::string title_name = event_level.empty() ? std::string() : st.series.substr(0, st.series.size() - 2);
+        if (const auto taken = codes.find(st.series); taken != codes.end()) {
+            fail("its race codes (" + st.series + ") are those of " + taken->second + " already: rename one of the files");
+            continue;
+        }
+        if (const auto taken = title_names.find(st.series); taken != title_names.end()) {
+            fail("its race codes (" + st.series + ") are the title name of " + taken->second + ": rename one of the files");
+            continue;
+        }
+        if (const auto taken = codes.find(title_name); !title_name.empty() && taken != codes.end()) {
+            fail("its title name (" + title_name + ") is the race codes of " + taken->second + ": rename one of the files");
+            continue;
+        }
         if (def->license > 5) st.warnings.push_back("this game has no R license: the event asks for the S license");
         // The base race: the file's, else the default template.
         std::optional<u32> base = races->id(def->base);
@@ -431,7 +425,7 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
 
         ModEventSeries s;
         s.series = st.series, s.mod = mod, s.title = def->title.empty() ? id : def->title, s.description = def->description;
-        s.titles = std::move(event_titles), s.descriptions = std::move(event_descriptions), s.level = std::move(event_level);
+        s.titles = def->titles, s.descriptions = def->descriptions, s.level = event_level;
         s.league = def->league, s.championship = def->championship;
         s.picture = resolve_mod_asset(file, def->picture);
         s.icon = resolve_mod_asset(file, def->icon);
@@ -569,6 +563,8 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
             std::snprintf(code, sizeof code, "%s_0000", s.series.c_str());
             s.item = count > 1 ? std::string(code) : s.races.front();
         }
+        codes.emplace(s.series, file);
+        if (!title_name.empty()) title_names.emplace(title_name, file);
         out.series_.push_back(std::move(s));
         out.statuses_.push_back(std::move(st));
     }

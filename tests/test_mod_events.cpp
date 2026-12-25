@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 using script::Value;
 
@@ -936,7 +937,7 @@ TEST(mod_event_series_stem_level) {
     CHECK(got_hard == expected_hard);
     CHECK(got_hard.ends_with("_h"));
 
-    // Exact match with toolkit's nombre_serie() for enth_rally examples.
+    // Long names of one mod: each level its own hashed base, stable from build to build.
     CHECK(db::series_stem("rally", "enth_rally", "11_edge_facil", "easy") == "rh_x_enth_rally__41a1b0b_e");
     CHECK(db::series_stem("rally", "enth_rally", "21_edge_normal", "normal") == "rh_x_enth_rally__b4faeb2_n");
     CHECK(db::series_stem("rally", "enth_rally", "31_edge_dificil", "hard") == "rh_x_enth_rally__399cbf4_h");
@@ -1008,4 +1009,95 @@ TEST(disc_mod_event_level_and_localized) {
     check_lang("ES", "Borde del camino", "Descripcion ES");
     check_lang("FR", "Edge of the Road", "Default Desc");
     CHECK(m.f->clean());
+}
+
+namespace {
+// An event file of mod "m" outside the flow's folder, for a flow's `extra` list (loaded before the flow's own file).
+std::string extra_event(const std::string& name, const std::string& text) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "gt4r_test_mod_event_extra" / "m" / "events";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / (name + ".ini")) << text;
+    return "m\t" + (dir / (name + ".ini")).string() + "\n";
+}
+std::string rally_event(const std::string& title, const std::string& level) {
+    return "[event]\ntitle = " + title + "\n" + (level.empty() ? std::string() : "level = " + level + "\n") +
+           "league = rally\n[field]\nopponents = civic_sir2_92\n[race1]\ncourse = grandcanyon\nlaps = 1\n";
+}
+const db::ModEventStatus* status_of(const db::ModEvents& ev, const std::string& name) {
+    for (const db::ModEventStatus& s : ev.statuses())
+        if (s.file.find("/" + name + ".ini") != std::string::npos) return &s;
+    return nullptr;
+}
+} // namespace
+
+// A difficulty level outside Rally and an unknown language are left out with a warning; the event loads as without them.
+TEST(mod_event_level_outside_rally) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    ModEventFlow m(*disc, "beg",
+                   "[event]\ntitle = Beg\ntitle.en = English?\nlevel = hard\nleague = beginner\n"
+                   "[field]\nopponents = civic_sir2_92\n[race1]\ncourse = grandcanyon\nlaps = 1\n");
+    CHECK(m.f->gt_mode_with_a_car());
+    const auto& ev = menu::natives_of(*m.f->rt)->db().db->mod_events();
+    CHECK(ev.series().size() == 1 && ev.statuses().size() == 1);
+    if (ev.series().size() != 1 || ev.statuses().size() != 1) return;
+    CHECK(ev.series()[0].series == "am_x_m_beg" && ev.series()[0].level.empty() && ev.series()[0].titles.empty());
+    const std::vector<std::string>& w = ev.statuses()[0].warnings;
+    CHECK(std::any_of(w.begin(), w.end(), [](const std::string& s) { return s.find("only Rally events") != std::string::npos; }));
+    CHECK(std::any_of(w.begin(), w.end(), [](const std::string& s) { return s.find("unknown language 'en'") != std::string::npos; }));
+}
+
+// Files whose codes or title names come out the same: the first loaded keeps them, a later one is refused. Levelled
+// events of one base share its title name.
+TEST(mod_event_series_collisions) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    std::filesystem::remove_all(std::filesystem::temp_directory_path() / "gt4r_test_mod_event_extra");
+    const std::string extra = extra_event("edge_e", rally_event("Edge", "easy")) + extra_event("edge_n", rally_event("Edge", "normal")) +
+                              extra_event("cup", rally_event("Cup", "")) + extra_event("cup_h", rally_event("Cup hard", "hard")) +
+                              extra_event("edge", rally_event("Edge again", "easy")) + extra_event("ring", rally_event("Ring", "hard"));
+    // The flow's own file: "ring_h" (hard) has the codes of "ring" (hard).
+    ModEventFlow m(*disc, "ring_h", rally_event("Ring twice", "hard"), true, extra);
+    CHECK(m.f->gt_mode_with_a_car());
+    const auto& ev = menu::natives_of(*m.f->rt)->db().db->mod_events();
+    std::set<std::string> series;
+    for (const db::ModEventSeries& s : ev.series()) series.insert(s.series);
+    CHECK(series == std::set<std::string>({"rh_x_m_edge_e", "rh_x_m_edge_n", "rh_x_m_cup", "rh_x_m_ring_h"}));
+    for (const char* refused : {"cup_h", "edge", "ring_h"}) {
+        const db::ModEventStatus* st = status_of(ev, refused);
+        CHECK(st && st->error.find("rename one of the files") != std::string::npos);
+    }
+    for (const char* loaded : {"edge_e", "edge_n", "cup", "ring"}) {
+        const db::ModEventStatus* st = status_of(ev, loaded);
+        CHECK(st && st->error.empty());
+    }
+    // The plain event keeps its own title where the title name is looked up.
+    script::Vm& vm = m.f->rt->vm();
+    const Value args[3] = {m.f->rt->context(), vm.lookup("GTmodeProject::EventHallRoot"), Value::string("rh_x_m_cup_0001")};
+    CHECK(vm.call(vm.lookup("GTmodeProject::getEventNameByRaceCodeForTitle"), args).to_string() == "Cup");
+    const Value e_args[3] = {m.f->rt->context(), vm.lookup("GTmodeProject::EventHallRoot"), Value::string("rh_x_m_edge_n_0001")};
+    CHECK(vm.call(vm.lookup("GTmodeProject::getEventNameByRaceCodeForTitle"), e_args).to_string() == "Edge");
+    std::filesystem::remove_all(std::filesystem::temp_directory_path() / "gt4r_test_mod_event_extra");
+}
+
+// The Event creator opens a folder's events and writes them back: the level and the per-language texts stay.
+TEST(mod_event_creator_keeps_level_and_languages) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "gt4r_test_mod_event_creator_keep";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "events");
+    std::ofstream(dir / "events" / "edge_h.ini") << "[event]\ntitle = Edge\ntitle.ES = Borde\ndescription = Plain\n"
+                                                     "description.gb = British\nlevel = hard\nleague = rally\n"
+                                                     "[race1]\ncourse = grandcanyon\nlaps = 1\n";
+    std::ofstream(dir / "events" / "plain.ini") << "[event]\ntitle = Plain\n[race1]\ncourse = grandcanyon\nlaps = 1\n";
+    const std::vector<gt3r::data::ModEventDef> defs = db::read_mod_event_folder(dir.string());
+    CHECK(defs.size() == 2);
+    for (const gt3r::data::ModEventDef& d : defs) {
+        const std::string text = gt3r::data::format_mod_event(d);
+        std::string err;
+        const auto back = gt3r::data::parse_mod_event(text, d.id, &err);
+        CHECK(back && back->titles == d.titles && back->descriptions == d.descriptions && back->level == d.level);
+        if (d.id == "edge_h") CHECK(d.level == "hard" && d.titles.at("ES") == "Borde" && d.descriptions.at("GB") == "British");
+        if (d.id == "plain") CHECK(text.find("level") == std::string::npos && text.find("title.") == std::string::npos);
+    }
+    std::filesystem::remove_all(dir);
 }

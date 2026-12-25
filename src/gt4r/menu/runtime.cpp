@@ -17,6 +17,7 @@
 
 #include "base/flight_recorder.h"
 #include "base/log.h"
+#include "game/data/mod_events.h"
 
 #include <algorithm>
 #include <cctype>
@@ -569,23 +570,17 @@ bool Runtime::cursor_visible() const { return vm_->attribute(render_context_, "c
 float Runtime::fade_cover() const { return transition_cover(vm_->attribute(render_context_, "transition")); }
 
 void Runtime::add_localized_text(const std::string& page, const std::string& key, const std::string& lang, const std::string& text) {
-    if (page.empty() || lang.empty()) return;
-    std::string upper = lang;
-    for (char& c : upper) c = char(std::toupper(static_cast<unsigned char>(c)));
-    added_localized_text_[page][key][upper] = text;
+    const std::string code = gt3r::data::mod_event_language(lang);
+    if (page.empty() || code.empty()) return;
+    added_localized_text_[page][key][code] = text;
 }
 
 std::string Runtime::translate(const Value& module, const std::string& page, const std::string& key) {
     if (!page.empty()) {
         if (const auto p = added_localized_text_.find(page); p != added_localized_text_.end())
             if (const auto k = p->second.find(key); k != p->second.end()) {
-                std::string lang = config_.language;
-                for (char& c : lang) c = char(std::toupper(static_cast<unsigned char>(c)));
-                if (const auto t = k->second.find(lang); t != k->second.end()) return t->second;
-                if (lang == "GB" || lang == "US") {
-                    const char* alt = lang == "GB" ? "US" : "GB";
-                    if (const auto t = k->second.find(alt); t != k->second.end()) return t->second;
-                }
+                static const std::string none;
+                if (const std::string& t = gt3r::data::mod_event_text(k->second, none, config_.language); &t != &none) return t;
             }
         if (const auto p = added_text_.find(page); p != added_text_.end())
             if (const auto t = p->second.find(key); t != p->second.end()) return t->second;

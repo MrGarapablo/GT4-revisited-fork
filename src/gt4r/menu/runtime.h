@@ -358,7 +358,8 @@ public:
     std::string translate(const script::Value& module, const std::string& page, const std::string& key);
     // A text of ours for a key of a page of the text (a mod maker's name under "TunerName"), over every project's.
     void add_text(const std::string& page, const std::string& key, const std::string& text) { added_text_[page][key] = text; }
-    // A localized text of ours for a key of a page, keyed by uppercase language code (e.g. "ES", "US", "GB").
+    // A text of ours for a key of a page in one language (either game's code, gt3r::data::mod_event_language), over
+    // add_text's in that language and, for English, the other English; another code is not kept.
     void add_localized_text(const std::string& page, const std::string& key, const std::string& lang, const std::string& text);
     std::shared_ptr<LiveWidget> common_page(const std::string& name);
     // Calls a widget's script function now, to its end (a wait in it is passed over).
