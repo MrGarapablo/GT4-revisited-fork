@@ -181,14 +181,17 @@
   ],
   "system": {
     "windows": {
-      "minimum": { "os": "Windows x64" }
+      "minimum": {
+        "os": "Windows x64",
+        "gpu": "Vulkan, or on GPUs without it OpenGL ES through ANGLE (Direct3D 11), which the package includes"
+      }
     },
     "linux": {
       "minimum": { "os": "Linux x86-64", "gpu": "Vulkan or OpenGL ES 3.0" }
     },
     "macos": {
       "version": "12",
-      "minimum": { "os": "macOS 12+ on Apple Silicon" }
+      "minimum": { "os": "macOS 12 or later", "cpu": "Apple Silicon" }
     }
   }
 }
