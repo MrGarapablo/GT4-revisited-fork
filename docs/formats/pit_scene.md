@@ -35,8 +35,11 @@ men's wheels are kept in two or three (still, carried, still), the left front ma
 u32 -> {f32 time, f32 value}): `fn_00429740` sums a name's events between two times.
 
 The tires' men: `tiremanLF_1seq` .. `RR`: wait (number 0), stand ready (1), work to the end (2), with the named entries
-`release`, `fix`, `tire_end`; the entries numbered 0, 1 and 2 are marks of two frames (1/30 s), a man waiting at
-one holding it (ours: at its first frame, since a clock stepped by 1/60 s turns between the two). Between an entry's two clips by the tire: `1 - (2 R - 0.456) / 0.371`, kept in 0 .. 1 (R its
+`release`, `fix`, `tire_end`; the entries numbered 0, 1 and 2 are marks of two frames (1/30 s) that go round while a man
+waits at one, so a clock stepped by 1/60 s turns between their two frames. A mark's second frame is where the next movement
+begins (the left front man's mark 0: within 0.2 mm, where his first frame has the upper arm 5 cm away; the right front and
+right rear men's marks 1 are 8 and 3 cm from it in both frames), and the last marks continue the movement before them; ours stops a waiting man's clock in a mark's last frame and leaves it a step into the next movement
+when the number comes (`PitScene::hold_at_mark`). The fuel man's marks are numbered 0 and 2, the sign's last 3. Between an entry's two clips by the tire: `1 - (2 R - 0.456) / 0.371`, kept in 0 .. 1 (R its
 radius, m). The fuel man: `fuelman_1seq` with a reversed entry `refuel`. The sign: `lollipopman_1seq`.
 
 ## The stages
