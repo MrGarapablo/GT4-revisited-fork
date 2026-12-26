@@ -395,7 +395,8 @@ why one is not in the game, and what of its file this game does otherwise.
   over a number of laps (Grand Valley 300 km and Citta d'Aria's first rally race on the US disc), and the Sunday Cup
   elsewhere). Without a `picture`, the event's flyer is its base race's. There is no
   entry fee, as for the game's own events. `prize_cars`: one to four cars, each `label` or `label:paint`
-  (without a paint, a random one of its paints and installed liveries), given on the map's present page. One car is given as the game's own events' cars are:
+  (`paint`: its place in the car's list of colors, from 0, or the name of one of its paints or installed liveries, as in
+  `car:Stripes`, or the livery's folder, in any case; without a paint, or with a name the game does not have, a random one of its paints and liveries), given on the map's present page. One car is given as the game's own events' cars are:
   on every win of a championship, once for single races. Two to four go to Gran Turismo 3's roulette, which this game's
   own events don't have: it stops on one of them, the car you get, on every win of the championship or of an event of one
   race (a car named twice comes up twice as often). With Spec II's prize car randomizer on there is no roulette: that draw

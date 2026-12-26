@@ -112,6 +112,17 @@ TEST(car_livery_on_disc_car) {
     const race::CarPaint past = race::car_paint(db, label, u32(paints.size() + 2));
     CHECK(!past.livery && !past.computed && past.index == int((paints.size() + 2) % paints.size()));
 
+    // By name: a paint, a livery by its name or folder; and the name a file keeps a livery's choice by.
+    {
+        std::vector<std::string> own;
+        for (size_t i = 0; i < paints.size(); ++i) own.push_back("Paint " + std::to_string(i));
+        const int first = int(own.size());
+        CHECK(race::pick_named(label, own, "paint 1") == 1 && race::pick_named(label, own, "STRIPES") == first);
+        CHECK(race::pick_named(label, own, "no such") == -1 && race::pick_named(label, own, "") == -1);
+        CHECK(race::livery_pick_name(label, own, first) == "Stripes" && race::livery_pick_name(label, own, 1).empty());
+        CHECK(race::livery_pick_name(label, own, first + 2).empty());
+    }
+
     // A grid of the same car, its paints left to the race: each wears another of its paints and liveries, and the car over
     // them all any of those.
     {

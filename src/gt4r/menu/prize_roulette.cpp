@@ -1,6 +1,7 @@
 #include "gt4r/menu/prize_roulette.h"
 
 #include "base/game_random.h"
+#include "base/log.h"
 #include "gt4r/formats/db/mod_events.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/runtime.h"
@@ -50,8 +51,9 @@ std::shared_ptr<PrizeRoulette> draw(GameNatives& n, Runtime& rt, const db::ModEv
     for (u64 k = rt.frame() % 13 + 1; k > 0; --k) random.step();
     auto r = std::make_shared<PrizeRoulette>();
     std::array<CarGetRoulette::Size, CarGetRoulette::kMaxCars> sizes{};
-    for (const auto& [car, paint] : s.prize_cars) {
-        if (r->cars.size() >= sizes.size()) break;
+    for (size_t i = 0; i < std::min(s.prize_cars.size(), sizes.size()); ++i) {
+        const std::string& car = s.prize_cars[i].first;
+        const int paint = prize_paint(n, s, i);
         const int paints = paint_count(n, car);
         CarGetRoulette::Size& z = sizes[r->cars.size()];
         z = {4500, 1400};
@@ -113,6 +115,16 @@ float PrizeRoulette::blend() const {
 }
 
 float PrizeRoulette::shade() const { return std::clamp(float(revealed_) / kLightPictures, 0.0f, 1.0f); }
+
+int prize_paint(GameNatives& n, const db::ModEventSeries& s, size_t i) {
+    const auto& [car, paint] = s.prize_cars[i];
+    if (i >= s.prize_paints.size() || s.prize_paints[i].empty()) return paint;
+    std::vector<std::string> own;
+    for (const Database::Paint& p : n.db().spec(car).paints) own.push_back(p.name);
+    const int pick = race::pick_named(car, own, s.prize_paints[i]);
+    if (pick < 0) LOG_WARN("Mod event %s: its prize car %s has no paint or livery \"%s\": a random one", s.series.c_str(), car.c_str(), s.prize_paints[i].c_str());
+    return pick;
+}
 
 std::shared_ptr<PrizeRoulette> prize_roulette_of(const LiveWidget& face) {
     const auto it = face.extras.find(kExtra);
