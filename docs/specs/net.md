@@ -515,12 +515,14 @@ as sent (on every machine alike).
 
 `net/mod_car_package.*`, `app/online_mod_cars.cpp`. A mod car (docs/formats/database.md "Mod cars") travels as any car,
 with its package's SHA-256, size and donor after the rest of the record (`u8 'P'`, the hash, u32 the size, the donor; a
-record without them ends before). The package uses the shared engine's `GT3PKG1` layout. GT4's reader allows up to 12
-files, counting each path once across the car file, three dealer pictures, `[model] tire` and `tire_blur`, and six
-body files (`file`, `menu`, `race`, `day`, `eve`, `night`). The limits are 32 MiB total, 64 KiB for the definition,
+record without them ends before). The package uses the shared engine's `GT3PKG1` layout. GT4's reader allows up to 16
+files, counting each path once across the car file, three dealer pictures, six tire pictures (`[model] tire`,
+`tire_blur`, `tire_front`, `tire_rear`, `tire_blur_front`, `tire_blur_rear`), and six body files (`file`, `menu`, `race`, `day`, `eve`, `night`). The limits are 32 MiB total, 64 KiB for the definition,
 4 MiB per PNG and 16 MiB per GLB. Two files the car file names may not differ only in case (a package holds each path
 once, ignoring case): such a car is not shared, and a package naming them is refused. A tire picture that is not read
-leaves the car unshared too (its own copy falls back as docs/PLAYING.md says). A mod rescan discards cached packages and
+leaves the car unshared too (its own copy falls back as docs/PLAYING.md says). Older builds reject packages with more
+than 12 files. Even in a smaller package, they reject a picture named only by a per-axle key because they cannot match
+it to the car definition. In either case the player sees a substitute car. A mod rescan discards cached packages and
 tire pictures, including failed reads.
 A machine that lacks the car and has its donor asks the owner for it (the shared
 session's package transfer, through the host: nothing is added to its protocol). The package is checked (one car file of
@@ -529,6 +531,20 @@ most 2048 a side, and bodies it names, each body one the glTF loader reads whole
 installed as `mods/dl-<the hash's first 12 digits>/` with the pictures (the bodies' too) encoded again by our encoder,
 and the database reloaded. The game then compares the installed car with the owner's car. The lobby shows download
 progress or the reason a download failed. Players who skip the download see the stock donor car.
+
+### Mod wheels
+
+The lobby uses the engine's optional `CarExtra` message. Neither the lobby record nor the protocol
+version changes. A fitted wheel takes precedence over both default rims. Otherwise each distinct
+mod rim is offered, front first. The version 1 offer carries one label, hash and size. An optional
+`W` and a second offer follow. Older readers stop after the first or ignore the message. A host
+that knows `CarExtra` can relay it without decoding it. At the next incompatible protocol change,
+move the offers into the car record as a counted list alongside GT3.
+
+With mods allowed, the lobby asks once for the missing rims and shows the combined size. Each
+package is checked and installed separately. Only glTF models, PNGs and references to disc rims
+can travel. MDLS models stay local. The car definition or fitted WHEEL part still selects each
+rim. Garage equipment must still pass the normal part checks.
 
 ### Liveries
 
