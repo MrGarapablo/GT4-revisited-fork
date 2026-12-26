@@ -96,6 +96,10 @@ struct ModCarDef {
     };
     std::vector<ExhaustSpec> exhausts; // [model] exhaust: exhaust ends in glTF frame
     std::optional<WingSpec> wing;      // [model] wing: fitted wing mount and width in glTF frame
+    // The side the driver borrowed from the body car sits on in a body of the mod's own (true left): [model] driver, else
+    // [car] driver_side (the other game's key, which this game reads the same way); unset: the body car's side.
+    std::optional<bool> model_driver_left, car_driver_left;
+    std::optional<bool> driver_left() const { return model_driver_left ? model_driver_left : car_driver_left; }
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;
