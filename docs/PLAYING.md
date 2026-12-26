@@ -492,6 +492,7 @@ model = rx8_03               ; optional: another car of the disc whose body and 
 engine_fits_donor = rx8_03   ; optional: another car of the disc whose NA/turbo/supercharger/intercooler upgrades
                              ;   the shop sells; the parts as sold stay the donor's
 fit_body = yes               ; that body stretched to the dimensions below (no: drawn as it is)
+driver_side = left           ; optional (own GLB): left | right, the driver's side (below); [model] driver wins
 [body]
 weight_kg = 1180             ; also front_weight_pct, length_mm, width_mm, height_mm, wheelbase_mm,
 front_track_mm = 1500        ;   rear_track_mm, ride_height_mm, cd, frontal_area_m2;
@@ -524,6 +525,7 @@ wing = 0.0 1.1 -2.0 1.5      ; optional (own GLB): fitted GT Auto wing mount and
 ; body with stays but without the stock spoiler. It replaces the default body with a GT Auto
 ; wing fitted. Its optional moving poses use wing_speed_part_0 through wing_speed_part_3.
 ; Without that variant the default body and its poses are used in both cases.
+driver = left                ; optional (own GLB): left | right, the side its driver sits on (below)
 [material.paint]             ; a body of its own's materials whose names contain "paint": their lighting and reflection
 specular = 2                 ;   (below); also ambient, diffuse, emission, shininess, reflection_c0, reflection_c1
 reflection = 1
@@ -547,6 +549,15 @@ Whether GT Auto changes the wing is the donor's: each of the disc's cars says so
 category. For a road car with a removable spoiler, put the original spoiler only in the default body and model the
 stays from the boot surface to the `wing` mount in `wing_body`.
 The two roots can reuse unchanged meshes. GT4R does not identify a spoiler from mesh names.
+
+A body of the mod's own whose driver sits on the other side from the body car's says so with `[model] driver = left`
+or `right` (or `[car] driver_side`, GT3 Revisited's key, read the same way; when a file gives both, `[model] driver`
+counts). In races the driver figure then sits in the other seat, holding a steering wheel and pedals moved across with
+it. A gear lever on the center console stays there, one beside the seat moves beside the new seat, and the driver
+changes gear with the hand on the lever's side. A co-driver changes seats too. The in-car view stays where the body car
+has it (on the car's centerline), and VR's *Match the car* seat follows the driver. A centered seat (single-seaters, the
+handlebar cockpits) has no side and stays. Without a body of the mod's own the key changes nothing and the log says
+so: the body car's interior is drawn, with its own seat. If the body fails to load, the body car's body and seat are drawn.
 
 Use `[raw.SUSPENSION.all]` and `[raw.LSD.all]` for settings that must carry over to shop upgrades.
 Without `.all` the values apply only to stock parts. Set the default and ensure it lies within the

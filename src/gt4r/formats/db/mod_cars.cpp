@@ -267,7 +267,9 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 } else if (key == "fit_body") {
                     d.fit_body = yes(v);
                 } else if (key == "driver_side") {
-                    // (the other game's VR seat: this game's cockpits say)
+                    const std::string side = to_lower(v);
+                    if (side != "left" && side != "right") return fail("[car] driver_side is left or right, not '" + v + "'");
+                    d.car_driver_left = side == "left";
                 } else known = false;
             } else if (sn == "body") {
                 if (key == "weight_kg") set_u16(d.weight_kg);
@@ -396,6 +398,10 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     }
                     if (!(f[3] > 0)) return fail("[model] wing: width must be positive");
                     d.wing = ModCarDef::WingSpec{{f[0], f[1], f[2]}, f[3]};
+                } else if (key == "driver") {
+                    const std::string side = to_lower(v);
+                    if (side != "left" && side != "right") return fail("[model] driver is left or right, not '" + v + "'");
+                    d.model_driver_left = side == "left";
                 } else known = false;
             } else if (sn.rfind("material.", 0) == 0) {
                 // [material.<name>]: the settings of the body's materials whose names contain <name>
@@ -448,6 +454,10 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
             if (!known) warn("[" + sec.name + "] unknown key '" + key_raw + "'");
         }
     }
+    if (d.driver_left() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
+        d.model_time[1].empty() && d.model_time[2].empty())
+        warn(std::string(d.model_driver_left ? "[model] driver" : "[car] driver_side") +
+             ": only a body of the mod's own ([model]) moves the driver; the body car's seat is kept");
     if (!d.paints.empty() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
         d.model_time[1].empty() && d.model_time[2].empty()) {
         warn("[paints]: only a body of the mod's own ([model]) takes them; the body car's paints are kept");
