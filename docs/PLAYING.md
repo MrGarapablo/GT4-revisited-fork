@@ -400,6 +400,21 @@ why one is not in the game, and what of its file this game does otherwise.
   race (a car named twice comes up twice as often). With Spec II's prize car randomizer on there is no roulette: that draw
   gives the car, from all of the game's, as for its own events. Single races of more than one race give one car, the first. They may be
   mod cars of another mod, ones sold at no dealer (`[dealer] for_sale = no`) too: a car pack and an event pack together.
+- **Languages**: `title.<code>` and `description.<code>` are the event's title and description in one language of the
+  menus: `JP`, `US`, `GB`, `FR`, `DE`, `IT`, `ES`, `PT`, `KR`, `CN` or `TW` (GT3 Revisited's `BR`, `GR` and `SP` also work), in
+  any case. The menus show the translation for the selected language when available. US and British English can fall
+  back to each other. A missing translation uses `title` or `description`. The Mods screen warns about unknown codes.
+  Save the file as UTF-8. GT3 Revisited reads the same keys.
+- **`level`** (`easy`, `normal`, `hard`, Rally events only): the ticket and the event's page show the game's own translated
+  difficulty label, as on the game's rally events, so the ticket's picture needs no text. In another hall it is left out
+  with a warning. Files of one event at several levels (`edge_e.ini`, `edge_n.ini`, `edge_h.ini`) share its title. The
+  Event creator edits `title` and `description` and keeps these keys when it saves.
+- **Race codes and progress**: an event's results in the save go by its race codes, made from the mod's and the file's
+  names (`rh_x_<mod>_<file>`, long names shortened with a hash). Adding or changing `level` changes them (a levelled
+  event's end in `_e`, `_n` or `_h`), as renaming the file does: the event starts afresh, and its old results stay in the
+  save unused. A file whose codes, or levelled title, come out the same as an earlier file's (`edge.ini` and `edge_e.ini`
+  both at `easy`; `cup.ini` and `cup_h.ini` at `hard`) is not loaded: the first keeps its codes, and the Mods screen gives
+  the other's reason.
 - **`[entry]`**: `license` (this game has no R license: R asks for the S license), `drivetrain`, `aspiration`, `cars`
   (`stock` is production cars, `race` race cars; this game has no rule for tuned cars) and `allowed`. This game's own
   limits, which the event's page checks as it checks the game's events: `tires` (`any`, `standard`, `sports` for standard
