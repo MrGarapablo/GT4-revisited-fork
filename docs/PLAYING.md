@@ -355,6 +355,8 @@ last_view =              ; the last race's view (written by the game; with race_
 preview_course =         ; the camera editor's course, car and paint: the last race's (written by the game)
 preview_car =
 preview_paint =
+[race]
+proximity_radar = off    ; on | off: the cars close by, seen from above, over the bottom left corner of the race display
 [audio]
 device =                 ; an output device's name; empty: the system's
 music_volume = 1.00

@@ -3668,6 +3668,15 @@ public:
         }
         h.cars.clear();
         for (const race::CarState& c : cars) h.cars.push_back({c.position.x, c.position.z});
+        h.radar = {};
+        if (radar_ && !h.replay && cars.size() > 1) {
+            std::vector<race::RadarBox> boxes;
+            for (size_t i = 0; i < cars.size(); ++i) {
+                const race::CarVisual& v = world_->visual(i);
+                boxes.push_back({-v.bounds_min().z, v.bounds_max().z, (v.bounds_max().x - v.bounds_min().x) * 0.5f});
+            }
+            h.radar = race::proximity_radar(cars, boxes, shown_car);
+        }
         h.letters.clear();
         if (net_) // (each car's entry: its place on the grid)
             for (size_t i = 0; i < cars.size() && i < net_->seats().size(); ++i) h.letters.push_back(int(net_->seats()[i]));
@@ -3984,6 +3993,8 @@ public:
     }
     // [cameras] race_views: the game's three views, or ours as well; in_car_shake.
     void set_view_options(bool all, bool shake) { all_views_ = all, camera_.set_shake(shake); }
+    // [race] proximity_radar (race/proximity_radar.h).
+    void set_radar(bool on) { radar_ = on; }
     // Looking aside: the controller's left and right views, and a free right stick.
     void set_look(bool left, bool right, float x, float y) { camera_.set_sideways(left, right), camera_.set_stick(x, y); }
 
@@ -5185,6 +5196,7 @@ private:
     int gap_line_steps_ = -1;      // a mission's lap line: steps since its gap alone came up (-1 none)
     s64 event_gap_ms_ = 0;         // the display's car's gap at its last lap's line
     int event_gap_car_ = -1;       // the car that gap is to (its picture beside it: ✔ the original's chase race, the Beetle's)
+    bool radar_ = false;           // [race] proximity_radar
     bool lap_word_ = false;        // the option race_display_config: the lap's line names the lap ("L1/3")
     // The lists of the cars through each section's end by round (vf18 0x3578B0: the split points, then the line), for the Race
     // Monitor's pace-up marks (0x3FA508); each car's last place along the lap and crossings.
@@ -6002,6 +6014,7 @@ public:
         if (race_) {
             const auto word = [&](const char* key, const char* otherwise) { return gt3r::to_lower(app.config().get("cameras", key).value_or(otherwise)); };
             race_->set_view_options(word("race_views", "original") == "all", word("in_car_shake", "on") != "off");
+            race_->set_radar(gt3r::to_lower(app.config().get("race", "proximity_radar").value_or("off")) == "on");
         }
         if (race_) race_->set_lap_named(settings_.display.config), race_->age_notice(dt);
         gt4_photo_pause_ = gt3r::to_lower(app.config().get("replays", "gt4_photo_pause").value_or("on")) != "off";

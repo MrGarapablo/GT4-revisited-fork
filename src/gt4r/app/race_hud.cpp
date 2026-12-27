@@ -380,6 +380,11 @@ struct RaceHud::Impl {
     void draw_clutch(const DisplayRect& box, const HudState& s);
     void draw_small_parts(const HudState& s, bool driver);
     void draw_steering(const HudState& s);
+    void draw_radar(const HudState& s);
+    // The radar's cars (radar_car): the tire diagram's car with its panels filled in, whole and at half its size.
+    std::array<Picture, 2> radar_cars;
+    bool radar_cars_read = false;
+    const Picture& radar_car(float pixels_wide);
     float steering_angle = 0; // (the last frame's, in degrees)
     void draw_shift_lamp(const HudState& s, bool driver);
     void draw_odometer(const HudState& s);
@@ -500,6 +505,8 @@ RaceHud::~RaceHud() {
     if (impl_->map_texture) SDL_DestroyTexture(impl_->map_texture);
     if (impl_->course_logo.texture) SDL_DestroyTexture(impl_->course_logo.texture);
     if (impl_->monitor_picture.texture) SDL_DestroyTexture(impl_->monitor_picture.texture);
+    for (const Impl::Picture& p : impl_->radar_cars)
+        if (p.texture) SDL_DestroyTexture(p.texture);
     for (auto& [key, t] : impl_->movie_textures)
         if (t) SDL_DestroyTexture(t);
     for (auto& [key, t] : impl_->gradient_textures)
@@ -1615,11 +1622,150 @@ void RaceHud::draw(Ui& ui, const HudState& s) {
         return;
     }
     if (!s.tooltip.empty() && !s.replay) impl_->draw_tooltip(s.tooltip, s.opacity);
+    impl_->draw_radar(s);
     if (!s.show_meter) return;
     if (s.hybrid) impl_->draw_hybrid_panel(s);
     else if (s.driver_view) impl_->draw_driver_panel(s);
     else impl_->draw_chase_panel(s);
     if (s.steering_shown && !s.hybrid) impl_->draw_steering(s);
+}
+
+// Ours: the radar's car, a picture to tint: the tire diagram's (40 x 68, an outline) with what the outline encloses filled in, the
+// body light, the glass and the tires dark. Halved too for a small display (the renderer keeps no smaller copies of its own).
+const RaceHud::Impl::Picture& RaceHud::Impl::radar_car(float pixels_wide) {
+    if (!std::exchange(radar_cars_read, true) && pack) try {
+        constexpr int W = 40, H = 68;
+        const menu::ImagePack::Entry* e = pack->find("image/tire_wear.png");
+        if (!e) return radar_cars[0];
+        const Bytes set = pack->read(*e);
+        const gt3r::Tex1 tex = gt3r::Tex1::parse(set);
+        gt3r::GsMemory gs;
+        tex.upload(set, gs);
+        gt3r::Tex1::Image img;
+        if (!tex.textures.empty()) img = tex.decode(gs, 0);
+        if (img.width != u32(W) || img.height != u32(H)) return radar_cars[0];
+        const auto drawn = [&](int at) { return img.rgba[size_t(at)] >> 24 >= 60; };
+        std::vector<bool> outside(W * H);
+        std::vector<int> open{0};
+        outside[0] = true;
+        while (!open.empty()) {
+            const int at = open.back(), x = at % W, y = at / W;
+            open.pop_back();
+            for (const auto& [nx, ny] : {std::pair{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}})
+                if (nx >= 0 && ny >= 0 && nx < W && ny < H && !outside[size_t(ny * W + nx)] && !drawn(ny * W + nx)) outside[size_t(ny * W + nx)] = true, open.push_back(ny * W + nx);
+        }
+        for (int at = 0; at < W * H; ++at) {
+            const int x = at % W, y = at / W;
+            const float side = std::fabs(float(x) - 19.5f) / 18; // (0 the middle .. 1 the flanks, a little darker)
+            float v = 255 - 60 * side * side;
+            if (drawn(at)) v = (img.rgba[size_t(at)] & 0xFF) < 60 ? 12.0f : v * 0.8f; // (a tire; a panel's edge)
+            else if ((y >= 22 && y <= 30) || (y >= 47 && y <= 53) || (y >= 31 && y < 47 && side > 0.5f)) v = 38; // (the glass)
+            img.rgba[size_t(at)] = outside[size_t(at)] ? 0u : 0xFF000000u | u32(v) * 0x010101u;
+        }
+        gt3r::Tex1::Image half;
+        half.width = W / 2, half.height = H / 2, half.rgba.resize(W * H / 4);
+        for (int at = 0; at < W * H / 4; ++at) {
+            const int x = at % (W / 2) * 2, y = at / (W / 2) * 2;
+            u32 v = 0, a = 0;
+            for (const int k : {y * W + x, y * W + x + 1, (y + 1) * W + x, (y + 1) * W + x + 1}) v += (img.rgba[size_t(k)] & 0xFF), a += img.rgba[size_t(k)] >> 24;
+            half.rgba[size_t(at)] = a ? a / 4 << 24 | std::min(255u, v * 255 / a) * 0x010101u : 0u;
+        }
+        radar_cars[0] = {make_texture(img), float(W), float(H)};
+        radar_cars[1] = {make_texture(half), float(W), float(H)};
+    } catch (const std::exception& e) {
+        LOG_WARN("Race display: the radar's car: %s", e.what());
+    }
+    return radar_cars[pixels_wide < 15 ? 1 : 0];
+}
+
+// Ours: the proximity radar, over the chase panel's pedals and tire diagram and at the same place in every view, made as the
+// display's own meters are: a round black face thinning out downwards with gray marks at its rim, and about it a ring of segments
+// as the fuel gauge's, lit in the meters' blue towards each car close by, the more the closer, and red from the middle over its
+// last metres (Radar::ring), over a red zone as the rev counter's. The cars from above, at their places, turned and sized as they
+// are: the player's light in the middle, the others blue as on the course map, red once close.
+void RaceHud::Impl::draw_radar(const HudState& s) {
+    const race::Radar& radar = s.radar;
+    const float o = s.opacity * radar.opacity;
+    if (o <= 0) return;
+    constexpr float kUnits = 4.6f, R = race::Radar::kRadius * kUnits, kArc0 = R + 2.5f, kArc1 = R + 6.5f, kSide = 2 * kArc1;
+    using Rgb = std::array<float, 3>;
+    constexpr Rgb kBlue{0x96, 0xB8, 0xE3}, kRed{0xE0, 0x10, 0x08}, kLight{0xF0, 0xF0, 0xF0};
+    const DisplayRect at = race::place_rect({0, 26, 392, 0, 0, 4, 1}, kSide, kSide, true);
+    const float cx = at.x + kArc1, cy = at.y + kArc1;
+    std::vector<SDL_Vertex> v;
+    const auto point = [&](float degrees, float radius, const Rgb& c, float alpha) {
+        const float a = degrees * kPi / 180;
+        return vertex(cx + std::cos(a) * radius, cy + std::sin(a) * radius, u8(c[0]), u8(c[1]), u8(c[2]), alpha);
+    };
+    // A piece of a ring, its opacity from `a0` at the inner radius to `a1` at the outer.
+    const auto piece = [&](float d0, float d1, float r0, float r1, const Rgb& c, float a0, float a1) {
+        const SDL_Vertex q[4] = {point(d0, r0, c, a0), point(d0, r1, c, a1), point(d1, r1, c, a1), point(d1, r0, c, a0)};
+        v.insert(v.end(), {q[0], q[1], q[2], q[0], q[2], q[3]});
+    };
+    // The same with soft edges.
+    const auto band = [&](float d0, float d1, float r0, float r1, const Rgb& c, float a) {
+        constexpr float kSoft = 0.6f;
+        piece(d0, d1, r0 - kSoft, r0, c, 0, a), piece(d0, d1, r0, r1, c, a, a), piece(d0, d1, r1, r1 + kSoft, c, a, 0);
+    };
+    // The face: darkest at the top.
+    const auto shade = [&](float degrees, float radius) { return o * (0.55f - 0.25f * std::sin(degrees * kPi / 180) * radius / R); };
+    constexpr int kSteps = 60;
+    for (int k = 0; k < kSteps; ++k) {
+        const float d0 = 360.0f * float(k) / kSteps, d1 = 360.0f * float(k + 1) / kSteps;
+        const Rgb black{8, 12, 11};
+        const SDL_Vertex m = point(0, 0, black, shade(0, 0)), e0 = point(d0, R, black, shade(d0, R)), e1 = point(d1, R, black, shade(d1, R));
+        const SDL_Vertex f0 = point(d0, R + 0.8f, black, 0), f1 = point(d1, R + 0.8f, black, 0);
+        v.insert(v.end(), {m, e0, e1, e0, f0, f1, e0, f1, e1});
+    }
+    const Rgb gray{0xC8, 0xC8, 0xC8};
+    for (int k = 0; k < 36; ++k) {
+        const float d = float(k) * 10, half = k % 9 == 0 ? 1.1f : 0.8f;
+        band(d - half, d + half, R - (k % 9 == 0 ? 6.5f : 4.5f), R - 1, gray, o * (k % 9 == 0 ? 0.65f : 0.4f));
+    }
+    constexpr int kSegments = 36;
+    constexpr float kStep = 360.0f / kSegments;
+    std::array<race::Radar::Light, kSegments> ring;
+    for (int k = 0; k < kSegments; ++k) ring[size_t(k)] = radar.ring(float(k) * kStep * kPi / 180, kStep * kPi / 180);
+    // (a bearing is from straight ahead, the angles here from the right)
+    for (int k = 0; k < kSegments; ++k) { // the red zone, even over a segment's ends
+        const auto level = [&](int at) { return ring[size_t((at + kSegments) % kSegments)].lit * ring[size_t((at + kSegments) % kSegments)].red; };
+        const float a0 = level(k), a1 = level(k + 1), d0 = float(k) * kStep - 90, d1 = d0 + kStep;
+        if (a0 <= 0 && a1 <= 0) continue;
+        const Rgb zone{0xB0, 0, 0};
+        const SDL_Vertex q[4] = {point(d0, 0.55f * R, zone, 0), point(d0, R, zone, o * 0.5f * a0), point(d1, R, zone, o * 0.5f * a1), point(d1, 0.55f * R, zone, 0)};
+        v.insert(v.end(), {q[0], q[1], q[2], q[0], q[2], q[3]});
+    }
+    for (int k = 0; k < kSegments; ++k) {
+        const race::Radar::Light& l = ring[size_t(k)];
+        const float d0 = (float(k) - 0.5f) * kStep - 90 + 1.1f, d1 = d0 + kStep - 2.2f;
+        band(d0, d1, kArc0, kArc1, {8, 12, 11}, o * 0.55f);
+        if (l.lit <= 0) continue;
+        Rgb c;
+        for (size_t n = 0; n < 3; ++n) c[n] = kBlue[n] + (kRed[n] - kBlue[n]) * l.red;
+        band(d0, d1, kArc0, kArc1, c, o * l.lit);
+    }
+    triangles(v);
+    const auto car = [&](float along, float across, float turn, const race::RadarBox& box, const Rgb& c, float opacity) {
+        // (The box's middle is not the reference point where the front and the rear differ; the picture's car is 36 x 64 of 40 x 68.)
+        const float off = (box.front - box.rear) / 2;
+        const float x = cx + (across + off * std::sin(turn)) * kUnits, y = cy - (along + off * std::cos(turn)) * kUnits;
+        const float w = 2 * box.half_width * kUnits * 40 / 36, h = (box.front + box.rear) * kUnits * 68 / 64;
+        const SDL_FRect dst = to_ui({x - w / 2, y - h / 2, w, h});
+        float sx = 1, sy = 1;
+        SDL_GetRenderScale(r, &sx, &sy);
+        const Picture& pic = radar_car(dst.w * sx);
+        if (!pic.texture) return;
+        SDL_SetTextureColorMod(pic.texture, u8(c[0]), u8(c[1]), u8(c[2]));
+        SDL_SetTextureAlphaMod(pic.texture, u8(std::lround(255 * std::clamp(opacity, 0.0f, 1.0f))));
+        SDL_RenderTextureRotated(r, pic.texture, nullptr, &dst, double(turn) * 180 / kPi, nullptr, SDL_FLIP_NONE);
+    };
+    for (const race::Radar::Car& c : radar.cars) {
+        const float red = std::clamp((c.near - 0.4f) / 0.2f, 0.0f, 1.0f);
+        Rgb tint;
+        for (size_t k = 0; k < 3; ++k) tint[k] = kBlue[k] + (kRed[k] - kBlue[k]) * red;
+        car(c.along, c.across, c.turn, c.box, tint, o * c.opacity);
+    }
+    car(0, 0, 0, radar.own, kLight, o);
 }
 
 // RaceSteeringDisplay: the wheel's picture about (320, 450), turned a quarter turn at full lock; four copies from the last

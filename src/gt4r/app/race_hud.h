@@ -5,6 +5,7 @@
 // places the game's program gives each element. docs/formats/race_display.md.
 
 #include "gt4r/app/app.h"
+#include "gt4r/race/proximity_radar.h"
 #include "gt4r/race/race_display.h"
 #include "gt4r/race/strobe.h"
 
@@ -130,6 +131,7 @@ struct HudState {
     // own (+-1, + to the left). Only with a steering wheel; the small panel then in every view, without its G meter.
     bool steering_shown = false;
     float steering = 0;
+    race::Radar radar; // ours: the cars close by, over the bottom left corner (nothing at opacity 0)
     // Ours, touch screens: the on-screen controls showing (UI units of the game's picture); the meters at the bottom right move
     // left just clear of them (App::touch_control_bounds).
     std::vector<SDL_FRect> touch_controls;

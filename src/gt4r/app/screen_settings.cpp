@@ -803,6 +803,7 @@ private:
         rows_.heading("Races");
         config_row(app, "Views", "cameras", "race_views", {{"original", "Original views"}, {"all", "All"}}, "original");
         config_row(app, "Camera shake", "cameras", "in_car_shake", {{"off", "Off"}, {"on", "Original"}}, "on");
+        config_row(app, "Proximity radar", "race", "proximity_radar", {{"off", "Off"}, {"on", "On"}}, "off");
         your_cameras(app, cams);
         rows_.heading("Replays");
         // (screen_race.cpp: on, the Replay Theater's and the photo drive's Select opens Gran Turismo 4's own photo pause, as the
