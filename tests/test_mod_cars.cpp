@@ -950,6 +950,49 @@ TEST(mod_car_body) {
     CHECK(warned);
 }
 
+// [tires] compound: the kind of tires a car is sold on, whatever its donor's; the loose courses' sets keep their own. [car]
+// tuners: the TUNER_LIST row, by the car's own number as the disc's; the donor's only for a car of its brand.
+TEST(mod_car_compound_and_tuners) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("no Gran Turismo 4 disc");
+    CHECK(db::tire_compound_kind("Racing Medium") == u8(8) && db::tire_compound_kind("economy") == u8(0) && !db::tire_compound_kind("snow"));
+    std::string error;
+    CHECK(!db::parse_mod_car("[car]\nlabel = a\nname = A\ndonor = b\n[tires]\ncompound = slicks\n", &error) && error.find("compound") != std::string::npos);
+    const std::string head = "\nname = T\ndonor = impreza_wrx_sti_00\n";
+    std::string list = write_car("gt4r_test_slick.ini", "[car]\nlabel = gt4r_test_slick" + head + "tuners = none\n[tires]\ncompound = racing_medium\nfront = 245/40R18\nrear = 265/35R18\n");
+    list += write_car("gt4r_test_kept.ini", "[car]\nlabel = gt4r_test_kept" + head);
+    list += write_car("gt4r_test_other.ini", "[car]\nlabel = gt4r_test_other" + head + "maker = Mazda\n");
+    db::SpecDb sdb = open_db(*disc, list);
+    sdb.set_makers({{0x16, "mazda"}, {2, "toyota"}}); // (the US program's numbers)
+    for (const db::ModCarStatus& s : sdb.mod_cars().statuses()) CHECK(s.loaded());
+    const db::Labels* cars = sdb.labels("GENERIC_CAR");
+    const auto donor = db::car_parts(sdb, "impreza_wrx_sti_00"), slick = db::car_parts(sdb, "gt4r_test_slick"), kept = db::car_parts(sdb, "gt4r_test_kept");
+    CHECK(cars && donor && slick && kept);
+    if (!cars || !donor || !slick || !kept) return;
+    for (const db::PartTable t : {db::PartTable::FrontTire, db::PartTable::RearTire}) {
+        const ByteSpan was = db::part_row(sdb, donor->part(t)), now = db::part_row(sdb, slick->part(t)), same = db::part_row(sdb, kept->part(t));
+        CHECK(!was.empty() && !now.empty() && !same.empty());
+        if (was.empty() || now.empty() || same.empty()) return;
+        CHECK(now[now.size() - 1] == 8 && same[same.size() - 1] == was[was.size() - 1] && was[was.size() - 1] <= 5);
+        const auto size = db::TireSize::read(sdb.table("TIRESIZE")->row(rd32(now, 0)));
+        CHECK(size && size->width_mm == (t == db::PartTable::FrontTire ? 245 : 265));
+    }
+    if (const auto set = sdb.labels("DEFAULT_PARTS")->id("df_pt_d_gt4r_test_slick")) {
+        const ByteSpan r = sdb.table("DEFAULT_PARTS")->row(*set);
+        for (size_t k = 0; k + 8 <= r.size(); k += 8)
+            if (rd32(r, k + 4) == u32(db::PartTable::FrontTire)) {
+                const ByteSpan tire = db::part_row(sdb, db::PartTable::FrontTire, rd32(r, k));
+                CHECK(!tire.empty() && tire[tire.size() - 1] == 11);
+            }
+    }
+    const db::Table* tuners = sdb.table("TUNER_LIST");
+    const auto row = [&](const char* label) { const auto id = cars->id(label); return tuners && id ? tuners->row(*id) : ByteSpan(); };
+    const ByteSpan theirs = row("impreza_wrx_sti_00"), ours = row("gt4r_test_kept"), none = row("gt4r_test_slick");
+    CHECK(!theirs.empty() && theirs[0] != 0 && std::equal(theirs.begin(), theirs.end(), ours.begin(), ours.end()));
+    CHECK(!none.empty() && none[0] == 0);
+    CHECK(row("gt4r_test_other").empty());
+}
+
 // A mod switched off while the game runs: its car leaves the menus' database, its dealer's list and the pools it joined, the
 // garage keeps its place as a game loaded without the mod keeps it (the same save written), and it is back with its mod.
 TEST(mod_car_removed_later) {

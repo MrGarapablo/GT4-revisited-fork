@@ -78,6 +78,7 @@ struct ModCarDef {
     };
     std::optional<TireSize> front_tire, rear_tire;
     std::optional<float> grip_pct; // the car's tires as sold: their compounds' grip, percent
+    std::optional<u8> compound;    // the tires it is sold on: a kind 0 .. 10 (FRONTTIRE +0x3A; tire_compound_kind)
 
     // [model] a body of its own (binary glTF, relative to the mod folder), [paints] its colors
     std::string model_file, model_menu, model_race;
@@ -106,6 +107,10 @@ struct ModCarDef {
     // [car] driver_side (the other game's key, which this game reads the same way); unset: the body car's side.
     std::optional<bool> model_driver_left, car_driver_left;
     std::optional<bool> driver_left() const { return model_driver_left ? model_driver_left : car_driver_left; }
+    // [model] cockpit: a disc car whose driver (his figure, seat, steering wheel and pedals) sits in a body of the mod's own, in
+    // every race; driver_seat, steering_wheel: where (glTF frame: m, origin on the ground, front +z; else as in that car).
+    std::string cockpit;
+    std::optional<std::array<float, 3>> driver_seat, steering_wheel;
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;
@@ -124,6 +129,10 @@ struct ModCarDef {
     // that starts so)
     std::vector<std::string> opponent_races;
 
+    // [car] tuners: the tune shops besides its maker's that take it (TUNER_LIST; names of the game's tuners); unset: the donor's
+    // when it is of the donor's brand.
+    std::optional<std::vector<std::string>> tuners;
+
     // [raw.<TABLE>] bytes of the car's own rows of a table (its clones of the donor's).
     // [raw.<TABLE>.all] writes every cloned row of that table; [raw.<TABLE>.<n>] writes the n-th cloned row (0 = stock).
     struct Poke {
@@ -138,6 +147,9 @@ struct ModCarDef {
 
 // "255/35R21" as TIRESIZE keeps it; none when it is not a size the table can hold (width and aspect in fives).
 std::optional<ModCarDef::TireSize> parse_tire_size(std::string_view s);
+// [tires] compound's names: economy, comfort, road, sports_hard .. sports_soft, racing_super_hard .. racing_qualifying (kinds 0 ..
+// 10; the loose courses' own, 11 and 12, are fitted by the race).
+std::optional<u8> tire_compound_kind(std::string_view name);
 // A car file; none with `error` set when it cannot be a car. Keys it does not know go to `warnings`.
 std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error, std::vector<std::string>* warnings = nullptr);
 

@@ -714,6 +714,16 @@ Without `.all` the values apply only to stock parts. Set the default and ensure 
 minimum and maximum of each part, as the game clamps settings when equipping it. Leave the differential
 type and adjustment limits specific to each upgrade unless you intend to replace those too.
 
+`[tires] compound` is the kind of tires the car is sold on: `economy`, `comfort`, `road`, `sports_hard`, `sports_medium`,
+`sports_soft`, `racing_super_hard`, `racing_hard`, `racing_medium`, `racing_soft` or `racing_qualifying`; the donor's when left
+out. `[car] tuners` names the tune shops besides its maker's that take the car (`tuners = Nismo, HKS`, or `none`); left out, the
+donor's if both are of one brand.
+
+`[model] cockpit = <label>` puts the driver of a car of the disc in a body of the mod's own, in every race, whatever the donor and
+the size of the field: an open one (`caterham_7_fb_02`, `cobra_67`, `formula_gran_turismo_04`...). `driver_seat = x y z` moves him,
+with his steering wheel, pedals and lever, to that seat, and `steering_wheel = x y z` puts the wheel his hands hold elsewhere
+(meters, as `exhaust`). The figure alone is drawn: the wheel itself is the body's.
+
 The car is made of the donor's rows of the game's own database (docs/formats/database.md "Mod cars"), so it races,
 is sold, tuned, saved and replayed as the game's own cars are; it is drawn with its body car's model stretched to its
 length, wheelbase, width and height (the wheel arches over its wheels), or with a body of its own in that model's place

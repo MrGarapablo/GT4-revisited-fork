@@ -181,6 +181,16 @@ std::optional<ModCarDef::TireSize> parse_tire_size(std::string_view s) {
     return ModCarDef::TireSize{u8(wi / 5), u8(ai / 5), u8(di)};
 }
 
+std::optional<u8> tire_compound_kind(std::string_view name) {
+    constexpr const char* kNames[] = {"economy",     "comfort",           "road",        "sports_hard",   "sports_medium", "sports_soft",
+                                      "racing_super_hard", "racing_hard", "racing_medium", "racing_soft", "racing_qualifying"};
+    std::string n = to_lower(std::string(trim(name)));
+    std::replace_if(n.begin(), n.end(), [](char c) { return c == ' ' || c == '-' || c == '/'; }, '_');
+    for (size_t i = 0; i < std::size(kNames); ++i)
+        if (n == kNames[i]) return u8(i);
+    return std::nullopt;
+}
+
 std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error, std::vector<std::string>* warnings) {
     auto fail = [&](const std::string& m) -> std::optional<ModCarDef> {
         if (error) *error = m;
@@ -270,6 +280,14 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     const std::string side = to_lower(v);
                     if (side != "left" && side != "right") return fail("[car] driver_side is left or right, not '" + v + "'");
                     d.car_driver_left = side == "left";
+                } else if (key == "tuners") {
+                    d.tuners.emplace();
+                    for (size_t pos = 0; to_lower(v) != "none" && pos <= v.size();) {
+                        const size_t sep = std::min(v.find(',', pos), v.size());
+                        if (const std::string t(trim(std::string_view(v).substr(pos, sep - pos))); !t.empty()) d.tuners->push_back(t);
+                        pos = sep + 1;
+                    }
+                    if (d.tuners->size() > 9) return fail("[car] tuners: at most 9");
                 } else known = false;
             } else if (sn == "body") {
                 if (key == "weight_kg") set_u16(d.weight_kg);
@@ -347,6 +365,12 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     if (key != "rear") d.front_tire = t;
                     if (key != "front") d.rear_tire = t;
                 } else if (key == "grip_pct") set_f(d.grip_pct);
+                else if (key == "compound") {
+                    d.compound = tire_compound_kind(v);
+                    if (!d.compound)
+                        return fail("[tires] compound: economy, comfort, road, sports_hard, sports_medium, sports_soft, racing_super_hard, racing_hard, "
+                                    "racing_medium, racing_soft or racing_qualifying, not '" + v + "'");
+                }
                 else known = false;
             } else if (sn == "model") {
                 if (key == "file") d.model_file = v;
@@ -422,6 +446,16 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     const std::string side = to_lower(v);
                     if (side != "left" && side != "right") return fail("[model] driver is left or right, not '" + v + "'");
                     d.model_driver_left = side == "left";
+                } else if (key == "cockpit") d.cockpit = v;
+                else if (key == "driver_seat" || key == "steering_wheel") {
+                    const std::vector<std::string> ws = words(v);
+                    std::array<float, 3> f{};
+                    for (size_t i = 0; i < 3; ++i) {
+                        const auto n = ws.size() == 3 ? number(ws[i]) : std::nullopt;
+                        if (!n || !(std::fabs(*n) <= 10)) return fail("[model] " + key + ": expected 'x y z', meters");
+                        f[i] = float(*n);
+                    }
+                    (key == "driver_seat" ? d.driver_seat : d.steering_wheel) = f;
                 } else known = false;
             } else if (sn.rfind("material.", 0) == 0) {
                 // [material.<name>]: the settings of the body's materials whose names contain <name>
@@ -478,6 +512,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
         d.model_time[1].empty() && d.model_time[2].empty())
         warn(std::string(d.model_driver_left ? "[model] driver" : "[car] driver_side") +
              ": only a body of the mod's own ([model]) moves the driver; the body car's seat is kept");
+    if (d.cockpit.empty() && (d.driver_seat || d.steering_wheel)) warn("[model] driver_seat, steering_wheel: only with [model] cockpit");
+    if (!d.cockpit.empty() && d.model_path(false, 0).empty()) warn("[model] cockpit: only a body of the mod's own ([model]) takes it");
     if (!d.paints.empty() && d.model_file.empty() && d.model_menu.empty() && d.model_race.empty() && d.model_time[0].empty() &&
         d.model_time[1].empty() && d.model_time[2].empty()) {
         warn("[paints]: only a body of the mod's own ([model]) takes them; the body car's paints are kept");
@@ -665,6 +701,31 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         }
     }
 
+    // [tires] compound: the donor's own tires of another kind as those it is sold on, in every set but the loose courses' (kinds 11,
+    // 12), before they take the car's sizes.
+    std::map<std::pair<u32, u32>, u32> sold_on; // donor's {table, row} -> the row in its place
+    auto tire_kind_of = [&](u32 t, u32 row) -> int {
+        const ByteSpan r = disc_row(part_table_name(t), row);
+        return r.empty() ? -1 : r[r.size() - 1];
+    };
+    if (d.compound)
+        for (const PartTable t : {PartTable::FrontTire, PartTable::RearTire}) {
+            std::optional<u32> to;
+            for (const Fit& f : fits)
+                if (!to && u32(f.code >> 32) == u32(t) && tire_kind_of(u32(t), u32(f.code)) == *d.compound) to = u32(f.code);
+            if (!to) return fail("[tires] compound: the donor has no tires of that kind");
+            for (const Set& s : sets) {
+                const ByteSpan r = disc_row("DEFAULT_PARTS", s.from);
+                for (size_t k = 0; k + 8 <= r.size(); k += 8)
+                    if (const int kind = rd32(r, k + 4) == u32(t) && rd32(r, k) != 0xFFFFFFFFu ? tire_kind_of(u32(t), rd32(r, k)) : -1; kind >= 0 && kind <= 10)
+                        sold_on[{u32(t), rd32(r, k)}] = *to;
+            }
+        }
+    auto sold_row = [&](u32 table, u32 row) {
+        const auto it = sold_on.find({table, row});
+        return it == sold_on.end() ? row : it->second;
+    };
+
     // Clone them where the file changes their table.
     struct Clone {
         u32 table;
@@ -710,7 +771,7 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         if (r.size() < 26 * 8) return fail("the donor's parts are not read");
         Bytes b(r.begin(), r.end());
         for (size_t k = 0; k < 26; ++k) {
-            const u32 row = rd32(r, 8 * k), t = rd32(r, 8 * k + 4);
+            const u32 t = rd32(r, 8 * k + 4), row = sold_row(t, rd32(r, 8 * k));
             if (row == 0xFFFFFFFFu || !wanted(t, true)) continue;
             if (const std::optional<u32> id = clone(t, row, true)) put32(b, 8 * k, *id);
         }
@@ -725,7 +786,7 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         const ByteSpan r = disc_row("DEFAULT_PARTS", car_set);
         for (size_t k = 0; k + 8 <= r.size(); k += 8)
             if (rd32(r, k + 4) == u32(t))
-                if (const auto it = remap.find({u32(t), rd32(r, k)}); it != remap.end()) return &clones[it->second].bytes;
+                if (const auto it = remap.find({u32(t), sold_row(u32(t), rd32(r, k))}); it != remap.end()) return &clones[it->second].bytes;
         return nullptr;
     };
     Bytes* ch = stock_of(PartTable::Chassis);
@@ -1072,6 +1133,7 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
             st.warnings.push_back(gt3r::data::not_a_maker_warning(d.maker));
         }
     }
+    const u32 car_brand = get8(car, 0x10);
     out.rows_["GENERIC_CAR"].emplace_back(car_id, std::move(car));
     out.labels_["GENERIC_CAR"].emplace_back(d.label, car_id);
 
@@ -1138,6 +1200,7 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
             out.rows_["ENEMY_CARS"].emplace_back(id, std::move(b));
             put32(row, 8 * e, id);
         }
+        if (d.compound && row.size() > 0x40) row[0x40] = *d.compound <= 5; // (IsTireNormal: a road car's tires, as every disc car's)
         const u32 id = new_id(d.label, "ARCADEINFO_NORMAL", 0);
         out.labels_["ARCADEINFO_NORMAL"].emplace_back(d.label, id);
         out.rows_["ARCADEINFO_NORMAL"].emplace_back(id, std::move(row));
@@ -1173,11 +1236,25 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         }
         if (!joined) st.warnings.push_back("[opponent] races: no race of this disc with a pool of opponents matches");
     }
-    if (const std::optional<u32> t = id_of("TUNER_LIST", d.donor)) {
-        const ByteSpan r = disc_row("TUNER_LIST", *t);
-        const u32 id = new_id(d.label, "TUNER_LIST", 0);
-        out.labels_["TUNER_LIST"].emplace_back(d.label, id);
-        out.rows_["TUNER_LIST"].emplace_back(id, Bytes(r.begin(), r.end()));
+    // (canTune reads the list by the car's own number, as every row of the disc's has it: so the row takes the car's.)
+    if (db.table("TUNER_LIST")) {
+        Bytes list;
+        if (d.tuners) {
+            list.assign(10, 0);
+            size_t n = 0;
+            for (const std::string& name : *d.tuners) {
+                const std::optional<int> tuner = tuner_named(db.tuners(), name);
+                if (tuner) list[n++] = u8(*tuner);
+                else st.warnings.push_back("[car] tuners: '" + name + "' is not a tuner of this game");
+            }
+        } else if (const std::optional<u32> t = id_of("TUNER_LIST", d.donor); t && car_brand == donor_row[0x10]) {
+            const ByteSpan r = disc_row("TUNER_LIST", *t);
+            list.assign(r.begin(), r.end());
+        }
+        if (!list.empty()) {
+            out.labels_["TUNER_LIST"].emplace_back(d.label, car_id);
+            out.rows_["TUNER_LIST"].emplace_back(car_id, std::move(list));
+        }
     }
     return true;
 }
@@ -1243,6 +1320,7 @@ bool ModCarBuilder::import(const ModCarDef& d, ModCarStatus& st) {
         if (ids.count(key)) continue;
         const std::string p = language_prefix(r.table);
         if (r.table == "GENERIC_CAR" && r.id == rec->car_id) ids[key] = car_id;
+        else if (r.table == "TUNER_LIST") ids[key] = car_id; // (found by the car's number)
         else if (p == "CAR_NAME_" || p == "CAR_VARIATION_") ids[key] = car_id;
         else if (p == "VARIATION") ids[key] = group;
         else if (r.table == "RACE") {
