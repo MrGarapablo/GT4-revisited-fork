@@ -1245,7 +1245,7 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
             for (const std::string& name : *d.tuners) {
                 const std::optional<int> tuner = tuner_named(db.tuners(), name);
                 if (tuner) list[n++] = u8(*tuner);
-                else st.warnings.push_back("[car] tuners: '" + name + "' is not a tuner of this game");
+                else if (!db.tuners().empty()) st.warnings.push_back("[car] tuners: '" + name + "' is not a tuner of this game");
             }
         } else if (const std::optional<u32> t = id_of("TUNER_LIST", d.donor); t && car_brand == donor_row[0x10]) {
             const ByteSpan r = disc_row("TUNER_LIST", *t);
