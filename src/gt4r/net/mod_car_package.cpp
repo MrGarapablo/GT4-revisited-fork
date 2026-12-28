@@ -180,6 +180,8 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
     if (!cars || !cars->id(d->donor) || db.mod_cars().def(d->donor)) return fail(error, "its donor " + d->donor + " is not a car of this disc");
     if (!d->engine_fits_donor.empty() && (!cars->id(d->engine_fits_donor) || db.mod_cars().def(d->engine_fits_donor)))
         return fail(error, "its engine_fits_donor " + d->engine_fits_donor + " is not a car of this disc");
+    for (const db::ModCarDef::ShopPart& s : d->shop)
+        if (!s.from.empty() && (!cars->id(s.from) || db.mod_cars().def(s.from))) return fail(error, "its [shop] " + s.key + " names " + s.from + ", not a car of this disc");
     auto near_car = [](const std::array<float, 3>& p) { return std::all_of(p.begin(), p.end(), [](float v) { return std::fabs(v) <= 10; }); };
     // Values a car can have (a file is written by hand; these bound what the race is given).
     const std::pair<bool, const char*> ranges[] = {
@@ -196,6 +198,7 @@ bool validate_package(const gt3r::game::ModPackage& p, db::SpecDb& db, const std
         {in_range(d->final_drive, 1, 15) && in_range(d->reverse, 0.5, 8), "final drive"},
         {in_range(d->grip_pct, 50, 150), "tire grip"},
         {d->pokes.size() <= 64, "raw values"},
+        {d->shop.size() <= 64, "shop parts"},
         {std::fabs(d->model_lower_mm) <= 500, "body offset"},
         {d->materials.size() <= 64, "material settings"},
         {!d->wing || (near_car(d->wing->pos) && d->wing->width <= 5), "wing mount"},

@@ -38,6 +38,15 @@ std::string mod_folder_of(const std::string& file, std::string_view sub);
 struct ModCarDef {
     std::string label, name, maker, donor, body; // body: another disc car whose body and paints the car takes ([car] model)
     std::string engine_fits_donor;               // another disc car whose NA/turbo/supercharger/intercooler upgrades the shop sells ([car] engine_fits_donor)
+    // [shop] <part> = none | [<car>] [stage ...]: the upgrades of a part the tune shops sell, in place of the donor's.
+    struct ShopPart {
+        std::string key;        // as the file names it ("turbo")
+        std::vector<u32> tables; // PartTable numbers (the tires: front and rear)
+        std::string from;       // another disc car's upgrades; empty: the donor's
+        bool none = false;      // no upgrade of it
+        std::vector<u8> stages; // the categories kept (the shop's stage numbers); empty: all
+    };
+    std::vector<ShopPart> shop;
     // An exported disc car's (car_export.h): its rows' file (from the car file's folder) and its models' name; `imported` once
     // they are what the car is made of (this disc lacks the donor).
     std::string records, model_name;
@@ -65,6 +74,10 @@ struct ModCarDef {
     std::optional<u8> output_pct;
     std::optional<u16> sound_id;
     std::string layout_text, aspiration_text, displacement_text;
+    // [powertrain] aspiration = na, turbo or supercharger: how the car breathes as sold (any other text is only shown).
+    enum class Aspiration : u8 { Na, Turbo, Supercharger };
+    std::optional<Aspiration> aspiration;
+    std::optional<float> boost_bar, boost_rpm; // a turbo's greatest boost and the engine speed it is reached at
 
     // [drivetrain]
     std::optional<u8> drive; // DRIVETRAIN +0x10: 0 FR, 1 FF, 2 4WD, 3 MR, 4 RR

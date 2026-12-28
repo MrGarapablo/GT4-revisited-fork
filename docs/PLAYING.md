@@ -599,7 +599,7 @@ category = tuning            ; normal | racing | tuning | concept
 donor = impreza_wrx_sti_00   ; needed: every part the file leaves out is the donor's (gt4tool car <disc> lists the labels)
 model = rx8_03               ; optional: another car of the disc whose body and paints it has (else the donor's)
 engine_fits_donor = rx8_03   ; optional: another car of the disc whose NA/turbo/supercharger/intercooler upgrades
-                             ;   the shop sells; the parts as sold stay the donor's
+                             ;   the shop sells; the parts as sold stay the donor's ([shop] below chooses part by part)
 fit_body = yes               ; that body stretched to the dimensions below (no: drawn as it is)
 driver_side = left           ; optional (own GLB): left | right, the driver's side (below); [model] driver wins
 [body]
@@ -609,11 +609,16 @@ front_track_mm = 1500        ;   rear_track_mm, ride_height_mm, cd, frontal_area
 [powertrain]
 power_kw = 220               ; or power_hp / power_ps: the donor's curve made this strong; or torque_nm / torque_lbft
 max_rpm = 8000               ; the rev limit; also idle_rpm, output_pct, sound_id (an engine sound of the disc),
-; curve = 1000:200 4000:260  ;   layout, aspiration, displacement (the specs' texts); curve: rpm:Nm, up to 24 points
+; curve = 1000:200 4000:260  ;   layout, displacement (the specs' texts); curve: rpm:Nm, up to 24 points
+aspiration = turbo           ; na | turbo | supercharger, as sold (below; the donor's when left out)
+boost_bar = 0.9              ; optional (turbo): its greatest boost, and boost_rpm = the engine speed it is reached at
 [drivetrain]
 drive = FR                   ; FF | FR | MR | RR | AWD; front_torque_pct for AWD
 gears = 3.2 2.1 1.5 1.15 0.92 0.78   ; up to 11
 final_drive = 4.1            ; and reverse
+[shop]                       ; optional: the upgrades the tune shops sell, part by part (below)
+turbo = supra_rz_97 1 2 3    ;   none | another car of the disc and/or the stages kept
+na_tune = none
 [tires]
 front = 225/40R18            ; rear = ..., or size = ... for both; width and aspect in fives
 grip_pct = 105               ; its tires as sold
@@ -648,7 +653,9 @@ Carmine Red = #9B1B24
 races = am_sunday_*          ; Gran Turismo mode's races whose opponents it may be drawn among (gt4tool ai <disc> events
                              ;   lists the labels; * at the end: every race whose label starts so), as sold
 [raw.CHASSIS]                ; bytes of the car's own rows of BRAKE, BRAKECONTROLLER, SUSPENSION, CHASSIS, RACINGMODIFY,
-0x1D = 120                   ;   STEER, DRIVETRAIN, GEAR, ENGINE, LSD, FRONTTIRE or REARTIRE (docs/formats/database.md),
+0x1D = 120                   ;   STEER, DRIVETRAIN, GEAR, ENGINE, LSD, FRONTTIRE, REARTIRE, LIGHTWEIGHT, NATUNE, TURBINEKIT,
+                             ;   PORTPOLISH, ENGINEBALANCE, DISPLACEMENT, COMPUTER, INTERCOOLER, MUFFLER, CLUTCH, FLYWHEEL,
+                             ;   PROPELLERSHAFT, NOS or SUPERCHARGER (docs/formats/database.md),
                              ;   its stock rows; [raw.<TABLE>.all] the shop's parts too, [raw.<TABLE>.<n>] one of
                              ;   them (0 the stock part, then the rest in the disc's order):
                              ;   0x30:u16 = 1000; an error if the donor has no such part as sold
@@ -688,6 +695,21 @@ a 4:3 picture) and the yaw (positive looks right, 180 back), each the body car's
 | `camera_side_left`, `camera_side_right` | replays: beside the cabin, looking back |
 | `camera_wheel_left_ahead`, `camera_wheel_right_ahead`, `camera_wheel_left_back`, `camera_wheel_right_back` | replays: low beside the car, looking at its wheels |
 | `camera_behind`, `camera_ahead` | replays: outside the car, behind (not on Spec II, whose interior view has its place) and ahead of it |
+
+`[powertrain] aspiration` is how the car breathes as sold, whatever its donor: the garage's column, the events' entry rules,
+the exhaust's sound, the boost gauge and the turbo's lag follow it. A turbo whose donor has one keeps the donor's boost unless
+`boost_bar` or `boost_rpm` is given; otherwise it is 0.8 bar, reached at the engine speed of the greatest torque. `curve` is the torque with
+the turbo at work, so the figures do not change. The game marks supercharged cars but adds no part or sound for it: the
+curve holds its effect. Any other text is only shown in the specs, and the donor's turbo stays. The game has no fuel type
+(its one diesel, the BMW 120d, is a turbo like any other), and only its two Priuses and the Insight, as donors, are hybrids.
+
+`[shop]` chooses the upgrades sold for a part: `none`, some stages of the donor's (`exhaust = 1 2`), another car's
+(`computer = rx8_03`) or some of another car's (`turbo = supra_rz_97 1 2 3`). The parts are `na_tune`, `turbo`, `supercharger`,
+`intercooler`, `computer`, `port_polish`, `engine_balance`, `displacement`, `exhaust`, `nitrous`, `clutch`, `flywheel`,
+`driveshaft`, `lsd` and `lightweight`, and, from the donor only (they are made for its weight, ratios and sizes), `brakes`,
+`brake_controller`, `suspension`, `center_diff`, `transmission` and `tires`. A part left out keeps the donor's upgrades (or
+`engine_fits_donor`'s), and the parts the car is sold with always stay. Stages are the game's numbers from 1, in the shop's
+order; one the car lacks is left out with a warning. `[raw.<TABLE>.<n>]` then changes what an upgrade does.
 
 Use `[raw.SUSPENSION.all]` and `[raw.LSD.all]` for settings that must carry over to shop upgrades.
 Without `.all` the values apply only to stock parts. Set the default and ensure it lies within the
