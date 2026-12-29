@@ -722,7 +722,7 @@ donor's if both are of one brand.
 `[model] cockpit = <label>` puts the driver of a car of the disc in a body of the mod's own, in every race, whatever the donor and
 the size of the field: an open one (`caterham_7_fb_02`, `cobra_67`, `formula_gran_turismo_04`...). `driver_seat = x y z` moves him,
 with his steering wheel, pedals and lever, to that seat, and `steering_wheel = x y z` puts the wheel his hands hold elsewhere
-(meters, as `exhaust`). The figure alone is drawn: the wheel itself is the body's.
+(meters from the ground, as `exhaust`). The figure alone is drawn: the wheel itself is the body's.
 
 The car is made of the donor's rows of the game's own database (docs/formats/database.md "Mod cars"), so it races,
 is sold, tuned, saved and replayed as the game's own cars are; it is drawn with its body car's model stretched to its
