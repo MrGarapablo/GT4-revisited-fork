@@ -1332,6 +1332,60 @@ TEST(mod_car_aspiration_and_shop) {
         if (s.label == shop) CHECK(s.warnings.size() == 1 && s.warnings[0].find("stage 9") != std::string::npos);
 }
 
+// [powertrain] muffler: the exhaust as sold, the stages under it off the shop's list, the power unchanged.
+TEST(mod_car_muffler) {
+    std::string error;
+    const std::string base = "[car]\nlabel = ok\nname = x\ndonor = y\n[powertrain]\nmuffler = ";
+    const auto keys = db::parse_mod_car(base + "Semi_Racing\n", &error);
+    CHECK(keys && keys->muffler == u8(2));
+    CHECK(!db::parse_mod_car(base + "loud\n", &error) && error.find("muffler") != std::string::npos);
+
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("no Gran Turismo 4 disc");
+    auto car = [&](const std::string& n, const std::string& donor, const std::string& rest) {
+        return write_car("gt4r_test_mu_" + n + ".ini", "[car]\nlabel = gt4r_test_mu_" + n + "\nname = Mu " + n + "\ndonor = " + donor + "\n[powertrain]\nmuffler = " + rest);
+    };
+    db::SpecDb sdb = open_db(*disc, car("racing", "m3_04", "racing\n") + car("sports", "m3_04", "sports\n") + car("none", "integra_r_lm_01", "none\n") +
+                                        car("lent", "integra_r_lm_01", "none\n[shop]\nexhaust = m3_04\n") + car("over", "integra_r_lm_01", "semi_racing\n[shop]\nexhaust = m3_04\n") +
+                                        car("bare", "m3_04", "sports\n[shop]\nexhaust = none\n") + car("raw", "m3_04", "racing\n[raw.MUFFLER]\n0x00:u16 = 101\n"));
+    for (const auto& s : sdb.mod_cars().statuses()) CHECK(s.loaded() && s.warnings.empty());
+    // The stages listed, and the one fitted as sold (-1: none).
+    auto exhausts = [&](const std::string& label, std::multiset<int> want, int stock) {
+        const auto p = db::car_parts(sdb, label);
+        const auto f = p ? sdb.car_file(u64(p->car_id)) : std::nullopt;
+        CHECK(f);
+        if (!f) return;
+        const u64 part = p->part(db::PartTable::Muffler);
+        std::multiset<int> got;
+        int fitted = -1;
+        for (size_t at = 8; at + 16 <= f->size(); at += 16)
+            if (rd32(*f, at + 4) == u32(db::PartTable::Muffler)) {
+                got.insert((*f)[at + 8]);
+                if (db::part_id(u32(db::PartTable::Muffler), rd32(*f, at)) == part) fitted = (*f)[at + 8];
+            }
+        CHECK(got == want && fitted == stock);
+        const ByteSpan r = db::part_row(sdb, part);
+        CHECK(stock < 0 ? r.empty() : r.size() == 7 && r[2] == 100 && r[6] == stock);
+    };
+    exhausts("m3_04", {1, 2, 3}, -1);
+    exhausts("integra_r_lm_01", {3}, 3);
+    exhausts("gt4r_test_mu_racing", {3}, 3);
+    exhausts("gt4r_test_mu_sports", {1, 2, 3}, 1);
+    exhausts("gt4r_test_mu_none", {}, -1);
+    exhausts("gt4r_test_mu_lent", {1, 2, 3}, -1);
+    exhausts("gt4r_test_mu_over", {2, 3}, 2);
+    exhausts("gt4r_test_mu_bare", {1}, 1);
+    exhausts("gt4r_test_mu_raw", {3}, 3);
+    const auto raw = db::car_parts(sdb, "gt4r_test_mu_raw");
+    CHECK(raw && db::part_row(sdb, raw->part(db::PartTable::Muffler))[0] == 101);
+    const sim::Program program = sim::Program::load(*disc);
+    if (program.known()) {
+        const sim::Showroom room(sdb, program);
+        const auto a = room.stock("m3_04"), b = room.stock("gt4r_test_mu_racing"), c = room.stock("integra_r_lm_01"), d = room.stock("gt4r_test_mu_none");
+        CHECK(a && b && a->power.host() == b->power.host() && c && d && c->power.host() == d->power.host());
+    }
+}
+
 // The wing's flag is the donor's on racing cars too, [raw.<TABLE>.all] writes every table's shop parts, and the stock part in
 // the shop's list is the car's own.
 TEST(mod_car_wing_flag_and_shop_rows) {

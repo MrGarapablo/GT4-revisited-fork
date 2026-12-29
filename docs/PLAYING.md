@@ -612,6 +612,7 @@ max_rpm = 8000               ; the rev limit; also idle_rpm, output_pct, sound_i
 ; curve = 1000:200 4000:260  ;   layout, displacement (the specs' texts); curve: rpm:Nm, up to 24 points
 aspiration = turbo           ; na | turbo | supercharger, as sold (below; the donor's when left out)
 boost_bar = 0.9              ; optional (turbo): its greatest boost, and boost_rpm = the engine speed it is reached at
+muffler = racing             ; none | sports | semi_racing | racing: the exhaust it is sold with (below; the donor's when left out)
 [drivetrain]
 drive = FR                   ; FF | FR | MR | RR | AWD; front_torque_pct for AWD
 gears = 3.2 2.1 1.5 1.15 0.92 0.78   ; up to 11
@@ -702,6 +703,11 @@ the exhaust's sound, the boost gauge and the turbo's lag follow it. A turbo whos
 the turbo at work, so the figures do not change. The game marks supercharged cars but adds no part or sound for it: the
 curve holds its effect. Any other text is only shown in the specs, and the donor's turbo stays. The game has no fuel type
 (its one diesel, the BMW 120d, is a turbo like any other), and only its two Priuses and the Insight, as donors, are hybrids.
+
+`[powertrain] muffler` is the exhaust the car is sold with. The disc's racing cars mostly have the racing one, its tuned cars any
+of the three and nearly all its road cars none. It gives the exhaust's sound and the tune shops sell only the stages above it;
+the power stays as written. With `none` on a donor sold with an exhaust, the stages the donor never had come from `[shop]`
+(`exhaust = m3_04`). `[shop] exhaust = none` takes the upgrades away and leaves this one.
 
 `[shop]` chooses the upgrades sold for a part: `none`, some stages of the donor's (`exhaust = 1 2`), another car's
 (`computer = rx8_03`) or some of another car's (`turbo = supra_rz_97 1 2 3`). The parts are `na_tune`, `turbo`, `supercharger`,

@@ -77,6 +77,7 @@ struct ModCarDef {
     // [powertrain] aspiration = na, turbo or supercharger: how the car breathes as sold (any other text is only shown).
     enum class Aspiration : u8 { Na, Turbo, Supercharger };
     std::optional<Aspiration> aspiration;
+    std::optional<u8> muffler; // [powertrain] muffler: the exhaust as sold (0 none of its own, 1 sports, 2 semi-racing, 3 racing)
     std::optional<float> boost_bar, boost_rpm; // a turbo's greatest boost and the engine speed it is reached at
 
     // [drivetrain]

@@ -274,7 +274,10 @@ Code: `mod_cars.*` (the files: docs/PLAYING.md "Mod cars"; the menus' lists: `sr
   one stage whose peak is the cap otherwise, so the torque curve is kept as written: the conversion scales each point by the
   capped boost over the raw one) and `GENERIC_CAR` +0x17 (1: supercharged as sold, on 19 cars of the disc, none of which has
   a `SUPERCHARGER` part). The menus' `isTurbo` / `getAspiration`, the entry rules, the exhaust's sound and the gauge read
-  these. `[shop]` replaces or drops entries of the `CARS/` file, never those the car's sets name.
+  these.
+- The exhaust as sold (`[powertrain] muffler`): a `MUFFLER` row of its own as the disc's cars sold with one have (100 / 100
+  percent, +0x06 the stage), named by every set of the car and listed at its stage, the stages under it dropped.
+- `[shop]` replaces or drops entries of the `CARS/` file, never those the car's sets name.
 - The values written: `CHASSIS` the dimensions and weight (+0x00 .. +0x0D), front weight, the yaw inertia scaled as
   mass x (length² + width²), the center of gravity's term by the height, the widths across the tires and the wheels' tops
   by the tires' change; `RACINGMODIFY` the treads (track + twice the wheel offset) and the drag coefficient; `SUSPENSION` the

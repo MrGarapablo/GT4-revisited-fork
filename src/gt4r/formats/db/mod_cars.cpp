@@ -350,6 +350,11 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     else if (a == "turbo") d.aspiration = ModCarDef::Aspiration::Turbo, d.aspiration_text = "TURBO";
                     else if (a == "supercharger") d.aspiration = ModCarDef::Aspiration::Supercharger, d.aspiration_text = "SuperCharger";
                     else d.aspiration.reset(), d.aspiration_text = v;
+                } else if (key == "muffler") {
+                    static constexpr const char* kMufflers[] = {"none", "sports", "semi_racing", "racing"};
+                    const auto m = std::find(std::begin(kMufflers), std::end(kMufflers), to_lower(v));
+                    if (m == std::end(kMufflers)) return fail("[powertrain] muffler: none, sports, semi_racing or racing, not '" + v + "'");
+                    d.muffler = u8(m - std::begin(kMufflers));
                 } else if (key == "boost_bar") {
                     set_f(d.boost_bar);
                     if (d.boost_bar && !(*d.boost_bar >= 0.1f && *d.boost_bar <= 5)) return fail("[powertrain] boost_bar: 0.1 to 5");
@@ -737,13 +742,36 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         }
     }
 
+    // [powertrain] muffler: the exhaust as sold. The disc's cars sold with one (its racing cars mostly) have a MUFFLER row of
+    // 100 / 100 percent whose stage is its sound, and their lists that stage and the ones above it.
+    const u32 kMuffler = u32(PartTable::Muffler);
+    std::optional<u32> muffler_id;
+    auto drop_mufflers = [&](auto&& which) {
+        fits.erase(std::remove_if(fits.begin(), fits.end(), [&](const Fit& e) { return u32(e.code >> 32) == kMuffler && which(e); }), fits.end());
+    };
+    if (d.muffler) {
+        std::set<u32> donors; // (as the donor is sold)
+        for (const Set& s : sets) {
+            const ByteSpan r = disc_row("DEFAULT_PARTS", s.from);
+            for (size_t k = 0; k + 8 <= r.size(); k += 8)
+                if (rd32(r, k + 4) == kMuffler) donors.insert(rd32(r, k));
+        }
+        drop_mufflers([&](const Fit& e) { return e.rest[0] <= *d.muffler || donors.count(u32(e.code)); });
+        if (*d.muffler) {
+            muffler_id = new_id(d.label, "MUFFLER", 0);
+            fits.push_back(Fit{(u64(kMuffler) << 32) | *muffler_id, {*d.muffler}});
+        }
+    }
+
     // [shop]: the upgrades of a part, another car's or some of them. The parts as sold stay in the list whatever their stage.
     if (!d.shop.empty()) {
         std::set<u64> sold;
         for (const Set& s : sets) {
             const ByteSpan r = disc_row("DEFAULT_PARTS", s.from);
-            for (size_t k = 0; k + 8 <= r.size(); k += 8) sold.insert((u64(rd32(r, k + 4)) << 32) | rd32(r, k));
+            for (size_t k = 0; k + 8 <= r.size(); k += 8)
+                if (!d.muffler || rd32(r, k + 4) != kMuffler) sold.insert((u64(rd32(r, k + 4)) << 32) | rd32(r, k));
         }
+        if (muffler_id) sold.insert((u64(kMuffler) << 32) | *muffler_id);
         for (const ModCarDef::ShopPart& s : d.shop) {
             auto upgrade = [&](const Fit& e) { return std::find(s.tables.begin(), s.tables.end(), u32(e.code >> 32)) != s.tables.end() && e.rest[0] != 0; };
             if (!s.from.empty()) {
@@ -772,6 +800,9 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
                     st.warnings.push_back("[shop] " + s.key + ": " + (s.from.empty() ? d.donor : s.from) + " has no stage " + std::to_string(stage));
         }
     }
+
+    // (a borrowed exhaust under the one it is sold with is not sold)
+    if (muffler_id) drop_mufflers([&](const Fit& e) { return e.rest[0] <= *d.muffler && u32(e.code) != *muffler_id; });
 
     // Clone them where the file changes their table.
     struct Clone {
@@ -805,6 +836,12 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         clones.push_back({table, id, Bytes(r.begin(), r.end()), stock});
         return id;
     };
+    if (muffler_id) {
+        const u32 n = counts[kMuffler]++;
+        out.labels_["MUFFLER"].emplace_back("mu_" + d.label + "_" + std::to_string(n), *muffler_id);
+        remap[{kMuffler, *muffler_id}] = clones.size();
+        clones.push_back({kMuffler, *muffler_id, Bytes{100, 0, 100, 0, 0, 0, *d.muffler}, true});
+    }
     auto wanted = [&](u32 table, bool stock) {
         if (poked_all.count(table)) return true;
         if (table == u32(PartTable::TurbineKit) && stock && (d.aspiration || d.boost_bar || d.boost_rpm)) return true;
@@ -817,8 +854,14 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         const ByteSpan r = disc_row("DEFAULT_PARTS", s.from);
         if (r.size() < 26 * 8) return fail("the donor's parts are not read");
         Bytes b(r.begin(), r.end());
+        if (d.muffler) {
+            size_t at = kMuffler - 1; // (its place, whose table is none too when the car has none)
+            for (size_t k = 0; k < 26; ++k)
+                if (rd32(r, 8 * k + 4) == kMuffler) at = k;
+            put32(b, 8 * at, muffler_id.value_or(0xFFFFFFFFu)), put32(b, 8 * at + 4, muffler_id ? kMuffler : 0xFFFFFFFFu);
+        }
         for (size_t k = 0; k < 26; ++k) {
-            const u32 row = rd32(r, 8 * k), t = rd32(r, 8 * k + 4);
+            const u32 row = get32(b, 8 * k), t = get32(b, 8 * k + 4);
             if (row == 0xFFFFFFFFu || !wanted(t, true)) continue;
             if (const std::optional<u32> id = clone(t, row, true)) put32(b, 8 * k, *id);
         }
