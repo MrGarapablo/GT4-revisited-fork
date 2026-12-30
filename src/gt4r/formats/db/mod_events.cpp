@@ -8,6 +8,7 @@
 
 #include "base/config.h"
 #include "base/file.h"
+#include "base/log.h"
 #include "formats/png_reader.h"
 #include "formats/png_writer.h"
 #include "game/data/mod_events.h"
@@ -197,7 +198,8 @@ ModEventHall mod_event_hall(const std::string& league) {
     return ModEventHall::Beginner;
 }
 
-ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
+ModEvents ModEvents::build(SpecDb& db, std::string_view list,
+                           const std::vector<gt3r::overlay::EventRaceAddition>& extra_races) {
     ModEvents out;
     std::map<std::string, std::string> codes, title_names; // series and levelled title names -> the file that has them
     const Labels* races = db.labels("RACE");
@@ -643,6 +645,53 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
         if (!title_name.empty()) title_names.emplace(title_name, file);
         out.series_.push_back(std::move(s));
         out.statuses_.push_back(std::move(st));
+    }
+    if (!extra_races.empty()) {
+        std::set<std::string> added_labels;
+        for (const auto& [lbl, _] : out.labels_) added_labels.insert(lbl);
+        for (const gt3r::overlay::EventRaceAddition& add_req : extra_races) {
+            const std::string base_code = add_req.series + "_0001";
+            const std::optional<u32> base_id = races->id(base_code);
+            if (!base_id) {
+                LOG_WARN("Lua event hook (%s): base race '%s' not found", add_req.mod.c_str(), base_code.c_str());
+                continue;
+            }
+            const ByteSpan base_row = race_table->row(*base_id);
+            if (base_row.size() < 0x44) {
+                LOG_WARN("Lua event hook (%s): base race '%s' has invalid row", add_req.mod.c_str(), base_code.c_str());
+                continue;
+            }
+            const std::optional<u32> course_id = courses->id(add_req.course);
+            if (!course_id) {
+                LOG_WARN("Lua event hook (%s): course '%s' not found for '%s'", add_req.mod.c_str(), add_req.course.c_str(),
+                         add_req.series.c_str());
+                continue;
+            }
+            std::string next_code;
+            for (int n = 1; n <= 99; ++n) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, "%s_00%02d", add_req.series.c_str(), n);
+                if (!races->id(buf) && !added_labels.count(buf)) {
+                    next_code = buf;
+                    break;
+                }
+            }
+            if (next_code.empty()) {
+                LOG_WARN("Lua event hook (%s): no free race slot in '%s'", add_req.mod.c_str(), add_req.series.c_str());
+                continue;
+            }
+            Bytes row(base_row.begin(), base_row.end());
+            put32(row, 0, *course_id);
+            put32(row, 4, kCourseTable);
+            if (add_req.laps > 0) row[0x43] = u8(std::clamp(add_req.laps, 1, 99));
+            const u32 race_id = free_id(mod_row_id(next_code, "RACE", 0), taken, race_table);
+            out.rows_.emplace_back(race_id, std::move(row));
+            out.labels_.emplace_back(next_code, race_id);
+            added_labels.insert(next_code);
+            if (const std::optional<Bytes> pool = db.race_file(*base_id)) out.pools_[race_id] = *pool;
+            LOG_INFO("Lua event hook (%s): added '%s' (course '%s') to '%s'", add_req.mod.c_str(), next_code.c_str(),
+                     add_req.course.c_str(), add_req.series.c_str());
+        }
     }
     return out;
 }

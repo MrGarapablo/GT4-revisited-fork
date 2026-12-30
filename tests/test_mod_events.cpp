@@ -20,6 +20,7 @@
 #include "gt4r/menu/prize_roulette.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/sim/ai/grid.h"
+#include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/ai/entrant.h"
 #include "gt4r/race/car_spec.h"
 #include "gt4r/race/car_liveries.h"
@@ -1640,4 +1641,38 @@ TEST(disc_mod_event_opponent_livery_grid) {
     const auto missing = sim::ai::grid_for(events, q, 123u);
     CHECK(missing.size() == 4 && missing[0].paint == 1 && missing[1].paint == count);
     CHECK(m.f->clean());
+}
+
+// Races the approved Lua mods add (SpecDb::set_event_hook): after the event's own, copied from its first, which stay as they are.
+TEST(disc_lua_added_races) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    db::SpecDb plain = sim::ai::open_specdb(*disc), db = sim::ai::open_specdb(*disc);
+    int calls = 0;
+    db.set_event_hook([&calls](const auto& has_course) {
+        ++calls;
+        CHECK(has_course("tsukuba") && !has_course("nowhere"));
+        return std::vector<gt3r::overlay::EventRaceAddition>{
+            {"a", "am_sunday", "tsukuba", 3}, {"b", "am_sunday", "mini", 0}, {"b", "am_sunday", "nowhere", 1}, {"b", "no_event", "mini", 1}};
+    });
+    const db::Labels *before = plain.labels("RACE"), *races = db.labels("RACE"), *courses = db.labels("COURSE");
+    const db::Table* rows = db.table("RACE");
+    CHECK(before && races && courses && rows);
+    if (!before || !races || !courses || !rows) return;
+    auto label = [](int n) { return "am_sunday_00" + std::string(n < 10 ? "0" : "") + std::to_string(n); };
+    int own = 0;
+    while (before->id(label(own + 1))) ++own;
+    CHECK(own > 0 && calls == 1);
+    const std::optional<u32> first = races->id(label(1)), a = races->id(label(own + 1)), b = races->id(label(own + 2));
+    CHECK(first && a && b && !races->id(label(own + 3)) && !races->id("no_event_0001"));
+    if (!first || !a || !b) return;
+    const ByteSpan base = rows->row(*first), added = rows->row(*a), inherited = rows->row(*b);
+    auto course = [](ByteSpan r) { return u32(r[0]) | u32(r[1]) << 8 | u32(r[2]) << 16 | u32(r[3]) << 24; };
+    CHECK(course(added) == courses->id("tsukuba") && added[0x43] == 3);
+    CHECK(course(inherited) == courses->id("mini") && inherited[0x43] == base[0x43]);
+    CHECK(db.race_file(*a) == db.race_file(*first));
+    for (int n = 1; n <= own; ++n) {
+        const ByteSpan now = rows->row(*races->id(label(n))), then = plain.table("RACE")->row(*before->id(label(n)));
+        CHECK(std::equal(now.begin(), now.end(), then.begin(), then.end()));
+    }
 }

@@ -17,6 +17,7 @@
 
 #include "gt4r/formats/db/event_paints.h"
 #include "gt4r/formats/db/specdb.h"
+#include "overlay/overlay.h"
 
 #include <functional>
 #include <map>
@@ -88,8 +89,9 @@ struct ModRaceRules {
 class ModEvents {
 public:
     // The series of the files the list names ("<mod id>\t<host path>" lines); `db` is read for the base races, courses and
-    // ENEMY_CARS rows.
-    static ModEvents build(SpecDb& db, std::string_view list);
+    // ENEMY_CARS rows. `extra_races` are races appended to existing single-race events by approved Lua event hooks.
+    static ModEvents build(SpecDb& db, std::string_view list,
+                           const std::vector<gt3r::overlay::EventRaceAddition>& extra_races = {});
 
     const std::vector<ModEventSeries>& series() const { return series_; }
     const std::vector<ModEventStatus>& statuses() const { return statuses_; }

@@ -576,7 +576,8 @@ the profile. The game reloads the overlay when its settings change.
 Priority, raw shader parameters, approval and other mods' values stay private.
 An option with a `shader` binding can feed both Lua and the shader.
 See [Shift Gauge](../engine/gt3r/examples/mods/shift_gauge) and the
-[Lua overlay guide](../engine/gt3r/docs/OVERLAYS.md).
+[Lua overlay guide](../engine/gt3r/docs/OVERLAYS.md). It also covers the experimental hooks
+that add races to existing events and options to GT Auto.
 
 ### GameBanana mods
 
