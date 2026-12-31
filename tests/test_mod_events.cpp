@@ -11,15 +11,20 @@
 #include "game/data/mod_events.h"
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
+#include "base/config.h"
+#include "overlay/overlay.h"
 #include "vfs/mod_archive.h"
+#include "vfs/vfs.h"
 #include "gt4r/formats/db/race_events.h"
 #include "gt4r/race/gt4_achievements.h"
 #include "gt4r/race/start_rule.h"
+#include "gt4r/race/suspend_career.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/game_progress.h"
 #include "gt4r/menu/prize_roulette.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/sim/ai/grid.h"
+#include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/ai/entrant.h"
 #include "gt4r/race/car_spec.h"
 #include "gt4r/race/car_liveries.h"
@@ -1640,4 +1645,277 @@ TEST(disc_mod_event_opponent_livery_grid) {
     const auto missing = sim::ai::grid_for(events, q, 123u);
     CHECK(missing.size() == 4 && missing[0].paint == 1 && missing[1].paint == count);
     CHECK(m.f->clean());
+}
+
+// Races the approved Lua mods add (SpecDb::set_event_hook): after the event's own, copied from its first, which stay as they are.
+TEST(disc_lua_added_races) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    db::SpecDb plain = sim::ai::open_specdb(*disc), db = sim::ai::open_specdb(*disc);
+    int calls = 0;
+    db.set_event_hook([&calls](const auto& has_course) {
+        ++calls;
+        CHECK(has_course("tsukuba") && !has_course("nowhere"));
+        return std::vector<gt3r::overlay::EventRaceAddition>{
+            {"a", "am_sunday", "x", "tsukuba", 3}, {"b c", "am_sunday", "x", "mini", 0}, {"b c", "am_sunday", "y", "nowhere", 1}, {"b c", "no_event", "z", "mini", 1}};
+    });
+    const db::Labels *before = plain.labels("RACE"), *races = db.labels("RACE"), *courses = db.labels("COURSE");
+    const db::Table* rows = db.table("RACE");
+    CHECK(before && races && courses && rows);
+    if (!before || !races || !courses || !rows) return;
+    auto label = [](int n) { return "am_sunday_00" + std::string(n < 10 ? "0" : "") + std::to_string(n); };
+    int own = 0;
+    while (before->id(label(own + 1))) ++own;
+    CHECK(own > 0 && calls == 1);
+    const std::optional<u32> first = races->id(label(1)), a = races->id(label(own + 1)), b = races->id(label(own + 2));
+    CHECK(first && a && b && !races->id(label(own + 3)) && !races->id("no_event_0001"));
+    if (!first || !a || !b) return;
+    const ByteSpan base = rows->row(*first), added = rows->row(*a), inherited = rows->row(*b);
+    auto course = [](ByteSpan r) { return u32(r[0]) | u32(r[1]) << 8 | u32(r[2]) << 16 | u32(r[3]) << 24; };
+    CHECK(course(added) == courses->id("tsukuba") && added[0x43] == 3);
+    CHECK(course(inherited) == courses->id("mini") && inherited[0x43] == base[0x43]);
+    CHECK(db.race_file(*a) == db.race_file(*first));
+    for (int n = 1; n <= own; ++n) {
+        const ByteSpan now = rows->row(*races->id(label(n))), then = plain.table("RACE")->row(*before->id(label(n)));
+        CHECK(std::equal(now.begin(), now.end(), then.begin(), then.end()));
+        CHECK(!db.mod_events().added_record(label(n)));
+    }
+    // Each one's record is its mod's, the event's and the author's id, written without spaces.
+    const std::string *ra = db.mod_events().added_record(label(own + 1)), *rb = db.mod_events().added_record(label(own + 2));
+    CHECK(ra && *ra == "added:a/am_sunday/x" && rb && *rb == "added:b%20c/am_sunday/x");
+    race::AchievementRun run;
+    run.event = label(own + 1);
+    CHECK(!race::gt4_identify(run, db, disc->info().region));
+}
+
+namespace {
+
+// A mods folder of approved Lua mods, each adding one race, "extra", to the Sunday Cup.
+struct RaceMods {
+    std::filesystem::path root;
+    gt3r::IniDocument config;
+    gt3r::Vfs fs{nullptr};
+    gt3r::overlay::Host host;
+    explicit RaceMods(const std::string& name) : root(std::filesystem::temp_directory_path() / ("gt4r_test_added_races_" + name)) {
+        std::filesystem::remove_all(root);
+    }
+    ~RaceMods() {
+        std::error_code ec;
+        std::filesystem::remove_all(root, ec);
+    }
+    void set(const std::string& id, int priority, const std::string& course) {
+        std::filesystem::create_directories(root / id);
+        std::ofstream(root / id / "mod.ini") << "[mod]\npriority = " << priority << "\n[extension]\napi = 2\ntype = hud\nevents = on\n";
+        std::ofstream(root / id / "main.lua") << "function on_events_load() events.add_race('am_sunday', {id='extra', course='" << course
+                                              << "', laps=2}) end\n";
+    }
+    void load() {
+        fs.scan_mods(root.string(), &config);
+        host.reload(&fs, config);
+        for (const auto& m : fs.mods())
+            if (const auto* e = host.find(m.id)) {
+                CHECK(e->available());
+                e->allow(config, true);
+            }
+        host.reload(&fs, config);
+    }
+};
+
+std::unique_ptr<Flow> added_races_flow(Disc& disc, RaceMods* mods, const std::string& data = {}) {
+    return std::make_unique<Flow>(disc, "US", data, true, std::string(), std::string(), menu::FileReader(), nullptr, mods ? &mods->host : nullptr);
+}
+
+std::string sunday(int n) { return "am_sunday_00" + std::string(n < 10 ? "0" : "") + std::to_string(n); }
+
+int own_sunday_races(Disc& disc) { return test::spec_ii(disc) ? 3 : 5; }
+
+// Where a mod's race stands in the Sunday Cup now (0: nowhere).
+int place_of(Flow& f, const std::string& mod) {
+    for (int n = 1; n <= 98; ++n) {
+        const std::string* r = menu::natives_of(*f.rt)->db().db->mod_events().added_record(sunday(n));
+        if (r && *r == db::added_race_record(mod, "am_sunday", "extra")) return n;
+    }
+    return 0;
+}
+
+std::string race_field(Flow& f, const std::string& race, const char* field) {
+    script::Vm& vm = f.rt->vm();
+    const Value a[1] = {Value::string(race)};
+    const Value unit = vm.call(vm.attribute(vm.attribute(vm.lookup("game"), "race_record"), "getUnit"), a);
+    return unit.is_nil() ? std::string("nil") : vm.attribute(unit, field).to_string();
+}
+
+void win_race(Flow& f, const std::string& race) {
+    menu::GameState& g = f.rt->game();
+    g.race_session = {}, g.race_session.sequence = "solo_event", g.race_session.best_place = 99;
+    f.rt->race_finished(first_place(race, menu::RaceResult::Kind::Event));
+}
+
+} // namespace
+
+// A win stays with the race it was won in: the mods in the other order, its mod off (and the game saved meanwhile), on again.
+TEST(disc_lua_added_race_keeps_its_win) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    const int own = own_sunday_races(*disc);
+    RaceMods mods("order");
+    const std::string data = (mods.root / "data").string();
+    std::filesystem::create_directories(data);
+    mods.set("one", 1, "tsukuba"), mods.set("two", 2, "mini");
+    mods.load();
+    {
+        const auto f = added_races_flow(*disc, &mods, data);
+        CHECK(f->boot_to_title(true) && !f->new_game().empty());
+        CHECK(place_of(*f, "one") == own + 1 && place_of(*f, "two") == own + 2);
+        win_race(*f, sunday(own + 1));
+        CHECK(race_field(*f, sunday(own + 1), "result") == "1" && race_field(*f, sunday(own + 2), "result") == "NONE");
+        CHECK(race_field(*f, sunday(own + 1), "spot_result") == "1"); // (the event's page shows it)
+        const auto n = menu::natives_of(*f->rt);
+        CHECK(n->card().save(f->rt->game()) == save::Result::Ok && f->clean());
+    }
+    auto start = [&](const char* what, int one, int two) {
+        mods.load();
+        const auto f = added_races_flow(*disc, &mods, data);
+        f->rt->boot();
+        f->rt->start_project(f->rt->first_project());
+        f->rt->settle();
+        for (int i = 0; i < 6 && !f->rt->finished(); ++i) f->press({f->page() == "MovieRoot" ? menu::Key::Start : menu::Key::Accept});
+        CHECK(f->rt->finished());
+        const std::string first = one ? race_field(*f, sunday(one), "result") : "off", second = two ? race_field(*f, sunday(two), "result") : "off";
+        std::printf("  %s: one at %d (%s), two at %d (%s)\n", what, place_of(*f, "one"), first.c_str(), place_of(*f, "two"), second.c_str());
+        CHECK(place_of(*f, "one") == one && place_of(*f, "two") == two);
+        CHECK(first == (one ? "1" : "off") && second == (two ? "NONE" : "off"));
+        const auto n = menu::natives_of(*f->rt);
+        CHECK(n->card().save(f->rt->game()) == save::Result::Ok && f->clean());
+    };
+    mods.set("one", 3, "tsukuba");
+    start("the other order", own + 2, own + 1);
+    mods.fs.set_mod_enabled("one", false), mods.config.set(mods.fs.mods_section(), "one", "off");
+    start("one off", 0, own + 1);
+    mods.config.set(mods.fs.mods_section(), "one", "on");
+    start("one on again", own + 2, own + 1);
+}
+
+// A suspended added race goes on only as itself: not where another course stands, nor another mod's race on the same course, nor
+// once it is gone. The disc's own races go on whatever the mods add.
+TEST(disc_lua_added_race_resumes_as_itself) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    RaceMods mods("resume");
+    sim::suspend::LaunchShell added, own;
+    added.sequence = own.sequence = "solo_event";
+    added.race = sunday(own_sunday_races(*disc) + 1), added.course = "tsukuba";
+    own.race = sunday(1);
+    const std::string key = db::added_race_record("one", "am_sunday", "extra");
+    auto stands = [&] {
+        mods.load();
+        const auto f = added_races_flow(*disc, &mods);
+        f->rt->boot();
+        CHECK(race::suspend::added_race(*f->rt, own.race).empty() && race::suspend::added_race_stands(*f->rt, own, {}));
+        return race::suspend::added_race_stands(*f->rt, added, key);
+    };
+    mods.set("one", 1, "tsukuba");
+    CHECK(stands());
+    mods.set("one", 1, "mini"); // the same race, moved to another course
+    CHECK(!stands());
+    mods.set("one", 2, "tsukuba"), mods.set("two", 1, "mini"); // another race in its place, on another course
+    CHECK(!stands());
+    mods.set("two", 1, "tsukuba"); // and on the same one
+    CHECK(!stands());
+    mods.set("two", 3, "tsukuba"); // its place again
+    CHECK(stands());
+    std::filesystem::remove_all(mods.root / "one"), std::filesystem::remove_all(mods.root / "two");
+    CHECK(!stands());
+}
+
+// The Sunday Cup's own races won: the same completion and prize car with a race added as without, won or not; that race alone
+// gives neither.
+TEST(disc_lua_added_race_outside_progress) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    const int own = own_sunday_races(*disc);
+    RaceMods mods("progress");
+    mods.set("one", 1, "tsukuba");
+    mods.load();
+    struct Outcome {
+        int before = 0, almost = 0, after = 0, cars = 0;
+        bool won_early = false, won = false, over = false;
+        std::string prize;
+        u32 prize_cars = 0;
+        bool operator==(const Outcome&) const = default;
+    };
+    auto play = [&](RaceMods* with, bool win_added) {
+        Outcome o;
+        const auto f = added_races_flow(*disc, with);
+        CHECK(f->gt_mode_with_a_car());
+        script::Vm& vm = f->rt->vm();
+        menu::GameState& g = f->rt->game();
+        auto asks = [&vm](const char* fn, const std::string& code) {
+            const Value a[1] = {Value::string(code)};
+            return vm.call(vm.lookup(std::string("GTmodeProject::") + fn), a).truthy();
+        };
+        auto to_map = [&] {
+            f->rt->start_project("gtmode");
+            f->rt->settle();
+            for (int k = 0; k < 20 && f->page() != "TopRoot"; ++k) {
+                if (f->page() == "PresentRoot") f->frames(900), f->rt->settle();
+                f->press({f->page() == "PresentRoot" || f->page() == "ConfirmDialog" ? menu::Key::Accept : menu::Key::Cancel});
+            }
+            CHECK(f->page() == "TopRoot");
+        };
+        CHECK(place_of(*f, "one") == (with ? own + 1 : 0));
+        o.before = menu::completion_permille(*f->rt);
+        if (win_added) win_race(*f, sunday(own + 1));
+        for (int n = 1; n < own; ++n) win_race(*f, sunday(n));
+        o.won_early = asks("wonRace", "am_sunday_0000");
+        to_map();
+        CHECK(g.garage_count() == 1);
+        o.almost = menu::completion_permille(*f->rt);
+        win_race(*f, sunday(own));
+        o.won = asks("wonRace", "am_sunday_0000");
+        to_map();
+        o.after = menu::completion_permille(*f->rt);
+        o.over = asks("isSpotRaceCompleted", sunday(1));
+        if (with) CHECK(!asks("isSpotRaceCompleted", sunday(own + 1)));
+        o.cars = g.garage_count(), o.prize_cars = g.total_prize_cars;
+        if (o.cars > 1) o.prize = g.garage[1].car;
+        std::printf("  %s: completion %d, %d, %d per mille; prize %s\n", !with ? "no mod" : win_added ? "added race won" : "added race not won",
+                    o.before, o.almost, o.after, o.prize.c_str());
+        // Started over, the cup's own races are run again; the added race keeps what it shows.
+        if (win_added) {
+            const Value a[1] = {Value::string("am_sunday_0000")};
+            vm.call(vm.lookup("GTmodeProject::clearSpotRaceResult"), a);
+            CHECK(race_field(*f, sunday(1), "spot_result") != "1" && race_field(*f, sunday(own + 1), "spot_result") == "1");
+        }
+        CHECK(f->clean());
+        return o;
+    };
+    const Outcome plain = play(nullptr, false);
+    CHECK(!plain.won_early && plain.won && plain.over && plain.cars == 2 && !plain.prize.empty() && plain.after > plain.almost);
+    CHECK(play(&mods, false) == plain && play(&mods, true) == plain);
+}
+
+// A game played forward the same way: the same completion and halls open.
+TEST(disc_lua_added_race_career) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    RaceMods mods("career");
+    mods.set("one", 1, "tsukuba");
+    mods.load();
+    auto play = [&](RaceMods* with) {
+        const std::string data = (mods.root / (with ? "with" : "without")).string();
+        std::filesystem::create_directories(data);
+        const auto f = added_races_flow(*disc, with, data);
+        CHECK(menu::play_progress(*f->rt, menu::default_progress_plan(*f->rt)).ok);
+        script::Vm& vm = f->rt->vm();
+        auto can = [&vm](const char* fn) { return int(vm.call(vm.lookup(std::string("GTmodeProject::") + fn), {}).truthy()); };
+        const std::vector<int> out{menu::completion_permille(*f->rt), f->rt->game().garage_count(), int(f->rt->game().total_prize_cars),
+                                   can("canEntryEndurance"), can("canEntryGTWorldChamp"), can("canEntryExtreme")};
+        std::printf("  %s: completion %d per mille, %d cars, %d prize cars, halls %d %d %d\n", with ? "with the mod" : "without", out[0], out[1],
+                    out[2], out[3], out[4], out[5]);
+        CHECK(f->clean());
+        return out;
+    };
+    const std::vector<int> plain = play(nullptr);
+    CHECK(plain[0] >= 250 && play(&mods) == plain);
 }

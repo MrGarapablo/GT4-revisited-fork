@@ -18,8 +18,8 @@ void need(bool ok, const char* message) {
 constexpr std::array<xs::ChunkTag, 6> kRequiredChunks = {
     xs::tag("GTID"), xs::tag("GCTX"), xs::tag("GRCP"), xs::tag("GSNP"), xs::tag("GRTX"), xs::tag("GLCH"),
 };
-constexpr std::array<xs::ChunkTag, 3> kOptionalChunks = {
-    xs::tag("GPNT"), xs::tag("GBRN"), xs::tag("GGHO"),
+constexpr std::array<xs::ChunkTag, 4> kOptionalChunks = {
+    xs::tag("GPNT"), xs::tag("GBRN"), xs::tag("GGHO"), xs::tag("GADD"),
 };
 
 constexpr u16 kLaunchVersion = 3;
@@ -154,6 +154,11 @@ Bytes write_checkpoint(const sim::suspend::RaceSnapshot& snapshot_state, u64 che
     if (meta.paint) put(xs::tag("GPNT"), xs::encode_paint_metadata(*meta.paint), false, false);
     if (!meta.best_run.empty()) put(xs::tag("GBRN"), meta.best_run, true, false);
     if (!meta.ghost.empty()) put(xs::tag("GGHO"), meta.ghost, true, false);
+    if (!meta.added_race.empty()) {
+        xs::Writer w;
+        w.str32(meta.added_race);
+        put(xs::tag("GADD"), w.finish(), false, false);
+    }
     return xs::write_container(chunks, compression_level, compression, sim::suspend::kGt4Container);
 }
 
@@ -187,6 +192,11 @@ Checkpoint parse_checkpoint(ByteSpan file) {
         const sim::suspend::GhostChunk gh = sim::suspend::parse_ghost(c->payload);
         need((gh.best ? gh.best->ms : -1) == out.launch.ghost_ms, "GGHO lap time mismatch");
         out.ghost = c->payload;
+    }
+    if (const xs::ReadChunk* c = container.find(xs::tag("GADD"))) {
+        xs::Reader r(c->payload);
+        out.added_race = r.str32();
+        r.require_done("GADD");
     }
     need((out.snapshot.feature_flags & ~sim::suspend::kKnownFeatureFlags) == 0, "unknown snapshot feature flag");
     // The consistency the restore path relies on before it spends a reconstruction.

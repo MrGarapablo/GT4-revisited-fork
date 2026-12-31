@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <set>
+#include <utility>
 
 namespace gt4r::menu {
 
@@ -87,6 +88,47 @@ void keep_out_of_progress(Runtime& rt, std::shared_ptr<const std::set<std::strin
             });
             return Value{};
         });
+    }
+}
+
+// GameNatives::judging for as long as one of those functions runs, or until its call is dropped.
+struct Judging {
+    int* count;
+    explicit Judging(int& n) : count(&n) { ++n; }
+    Judging(const Judging&) = delete;
+    void end() {
+        if (count) --*std::exchange(count, nullptr);
+    }
+    ~Judging() { end(); }
+};
+
+// A race a Lua mod adds to an event of the disc is run and recorded, and changes nothing else: the functions that ask
+// whether the event is won (for the completion, the halls, its prize car and starting it over) see the event's own races
+// alone. Wrapped once a load of the script, over the wrappers above and the roulette's.
+void judge_own_races(GameNatives& n, Runtime& rt) {
+    if (!n.db().db->mod_events().adds_races()) return;
+    GameNatives* g = &n;
+    for (const char* path : {"getRaceEventRecordStatistics", "wonRace", "isSpotRaceCompleted", "clearSpotRaceResult", "PresentRoot::win"}) {
+        const std::string at = std::string("GTmodeProject::") + path;
+        const size_t cut = at.rfind("::");
+        const Value scope = rt.vm().lookup(at.substr(0, cut));
+        if (scope.is_nil() || rt.vm().lookup(at).is_nil()) continue;
+        const std::shared_ptr<script::Reference> cell = rt.vm().member(scope, at.substr(cut + 2));
+        const Value was = cell ? cell->get(rt.vm()) : Value{};
+        const std::string name = std::string("own races: ") + path;
+        const std::shared_ptr<script::Function> f = was.as<script::Function>();
+        if (!f || f->name == name) continue;
+        const bool restart = std::string_view(path) == "isSpotRaceCompleted";
+        cell->set(rt.vm(), script::Vm::native(name, [g, was, restart](script::Vm& vm, const Value&, script::Args a) {
+            // (Entering an added race never asks to start the event over.)
+            if (restart && !a.empty() && g->db().db->mod_events().added_record(a[0].to_string())) return Value::integer(0);
+            const auto judging = std::make_shared<Judging>(g->judging);
+            vm.then_call(was, std::vector<Value>(a.begin(), a.end()), [judging](script::Vm&, const Value& result) {
+                judging->end();
+                return result;
+            });
+            return Value{};
+        }));
     }
 }
 
@@ -183,6 +225,7 @@ void add_mod_events_to_lists(GameNatives& n, const std::shared_ptr<Module>&) {
     auto codes = std::make_shared<std::set<std::string>>();
     for (const db::ModEventSeries& s : d.db->mod_events().series()) codes->insert(s.item);
     if (!codes->empty()) keep_out_of_progress(rt, std::move(codes));
+    judge_own_races(n, rt);
 }
 
 } // namespace gt4r::menu

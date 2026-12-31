@@ -355,6 +355,8 @@ struct GameNatives {
     script::Value photo_print_list = {}; // the photos chosen for the printer (game_photos.cpp)
     std::shared_ptr<TransferState> transfer; // the Status page's transfer from an earlier game (earlier_saves.cpp)
 
+    int judging = 0; // the script's functions running that judge an event by its own races (mod_event_lists.cpp)
+
     // The mods' events' prize cars on PresentData's lists after the disc's (mod_event_lists.cpp): their keys in the list's
     // order from `disc_presents` on, each given mark kept in GameState::mod_race_units under its key, not in the save's bits.
     std::vector<std::string> mod_presents;

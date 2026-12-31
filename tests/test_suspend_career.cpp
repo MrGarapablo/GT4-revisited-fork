@@ -205,6 +205,7 @@ TEST(suspend_career_release_roundtrip) {
         live.garage[1].record->bytes[0x20] = 0x5A;
         live.race_units[19] = 0x00010002u;
         live.mod_race_units["mod_cup_01"] = 0x00030001u;
+        live.mod_race_units["added:m/am_sunday/x"] = 0x00040002u;
         live.suspended_racecode = "am_sunday_0500";
         live.suspended = 1;
         live.suspended_session = 2;
@@ -265,6 +266,7 @@ TEST(suspend_career_release_roundtrip) {
         CHECK(restored.garage[1].record->bytes[0x20] == 0x5A);
         CHECK(restored.race_units[19] == 0x00010002u);
         CHECK(restored.mod_race_units["mod_cup_01"] == 0x00030001u);
+        CHECK(restored.mod_race_units["added:m/am_sunday/x"] == 0x00040002u);
         CHECK(restored.series.label == "am_sunday_0500" && restored.series.races_run == 2 && restored.series.race_count == 5);
         CHECK(restored.series.entrants.size() == 2 && restored.series.entrants[1].points == 12);
         CHECK(restored.riding_car == -1);
@@ -359,6 +361,7 @@ TEST(suspend_career_arcade_isolation_matrix) {
     expect_invalidated([](GameState& g) { g.garage[1].record->set_odometer(g.garage[1].record->odometer() + 5); });
     expect_invalidated([](GameState& g) { g.race_units[17] ^= 1u; });
     expect_invalidated([](GameState& g) { g.mod_race_units["mod_cup_01"] ^= 1u; });
+    expect_invalidated([](GameState& g) { g.mod_race_units["added:m/am_sunday/x"] = 2u; });
     expect_invalidated([](GameState& g) { g.bspec_book[5] += 1; });
     expect_invalidated([&](GameState& g) {
         const int u = g.course_unit(codes.code(0x22, "tsukuba"), false);

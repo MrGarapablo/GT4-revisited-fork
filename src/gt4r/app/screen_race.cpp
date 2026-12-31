@@ -1853,6 +1853,7 @@ public:
                     return std::nullopt;
                 }
                 meta.launch.save_card_id = handle->card_id;
+                meta.added_race = race::suspend::added_race(*menus, req.race);
                 std::string career_err;
                 if (!race::suspend::fill_career_capture(meta.launch, req, *handle->save, menus->game(), handle->codes, &career_err)) {
                     LOG_WARN("Suspend: career capture refused: %s", career_err.c_str());

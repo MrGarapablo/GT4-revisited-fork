@@ -5,6 +5,7 @@
 
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/formats/db/event_paints.h"
+#include "gt4r/formats/db/mod_events.h"
 #include "gt4r/menu/campaign_menus.h"
 #include "gt4r/menu/spec_ii.h"
 
@@ -368,7 +369,9 @@ void install_records(GameNatives& n, Object& g, script::Module& menu) {
         if (auto* database = db().db.get(); database && database->campaign()) {
             const auto key = database->campaign()->record(label);
             if (key != label) return race_unit(&s->mod_race_units.emplace(key, 0xFFF0u).first->second);
-        }
+        } else if (database)
+            if (const std::string* key = database->mod_events().added_record(label))
+                return race_unit(&s->mod_race_units.emplace(*key, 0xFFF0u).first->second);
         const int unit = db().race_unit(label);
         if (unit >= 0) return race_unit(&s->race_units[size_t(unit)]);
         if (!db().row("RACE", label).empty()) return race_unit(&s->mod_race_units.emplace(label, 0xFFF0u).first->second);

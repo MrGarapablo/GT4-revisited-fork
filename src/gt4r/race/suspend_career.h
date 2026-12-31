@@ -60,6 +60,13 @@ bool career_unchanged(const sim::suspend::LaunchShell& launch, const save::GameS
 bool restore_career(const sim::suspend::LaunchShell& launch, save::GameSave& save, const save::Codes& codes,
                     menu::GameState& live, std::string* error = nullptr);
 
+// The record's key of a race a Lua mod added to an event (db::added_race_record); empty for any other race.
+std::string added_race(menu::Runtime& rt, const std::string& race);
+
+// False once a change of mods puts another race, or none, where the suspended one stood: its result would be kept as the other's.
+// `added`: the key it was suspended with.
+bool added_race_stands(menu::Runtime& rt, const sim::suspend::LaunchShell& launch, const std::string& added);
+
 // Test-visible strict delta codec (magic "GT4CDLT1", version 1). Applies scoped career changes onto `state`; throws
 // FormatError on malformed, truncated, out-of-range, or unknown-tag delta bytes.
 void apply_career_delta(menu::GameState& state, ByteSpan delta);

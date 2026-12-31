@@ -34,6 +34,7 @@ struct WriteMetadata {
     std::string run_id;   // the run's own id (a fresh race's random draw at its launch)
     std::string display;  // GRTX: what the resume menu shows
     Bytes best_run, ghost; // the visit's best run / ghost as they stand (empty: none)
+    std::string added_race; // GADD: the key of a race a Lua mod added (suspend_career.h; empty: none)
     std::optional<xs::PaintMetadata> paint; // GPNT (absent: none in v1)
     sim::suspend::LaunchShell launch;
 };
@@ -49,6 +50,7 @@ struct Checkpoint {
     Bytes record; // GRCP
     sim::suspend::SnapshotPackage snapshot;
     Bytes best_run, ghost;
+    std::string added_race; // GADD
     std::string display;
     std::string run_id;
 };

@@ -185,6 +185,8 @@ db::SpecDb* Database::get(const RuntimeConfig& config) {
         language = wanted = want;
         db = std::make_unique<db::SpecDb>(rt->reader(), [list](const std::string& dir) { return list(!dir.empty() && dir.back() == '/' ? dir : dir + "/"); }, language);
         db->set_campaign(config.campaign);
+        if (config.overlays)
+            db->set_event_hook([host = config.overlays](const auto& has_course) { return host->collect_event_races(has_course); });
         language = db->language();
         db->set_names(names.makers, names.tuners, names.countries); // (a mod car's maker by its name; the mods' makers numbered after them)
         db->set_dealer_lists(dealer_lists_file(rt->region()));

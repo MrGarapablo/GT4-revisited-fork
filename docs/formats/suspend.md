@@ -36,6 +36,7 @@ The chunks, in written order:
 | `GPNT` | Paint metadata (`PaintMetadata` codec, optional; unused in version 1). |
 | `GBRN` | The visit's `BestRunRecord` (`GT4BRN01` v1: `total_ms`, `sections`, `current_sections`; optional, sets `kFeatureGhost`). |
 | `GGHO` | The best and open lap, the playing ghost's solo session, driver state and playback position (`GT4GHO01` v2). Optional, sets `kFeatureGhost`. |
+| `GADD` | One length-prefixed UTF-8 string: the key an added race's result is kept under (`added:<mod>/<series>/<id>`). Optional, written only for a race a Lua mod added to an event; builds without it ignore it. The race resumes only where the same key and course stand. |
 
 Consistency rules a strict reader (and `probe_checkpoint` for the directory/small chunks) enforces before any
 reconstruction: all six required chunks appear exactly once, optional known chunks at most once, `GLCH` is version 3, `GGHO` is version 2, other known chunks are

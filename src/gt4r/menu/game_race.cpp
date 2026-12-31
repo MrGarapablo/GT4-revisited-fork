@@ -59,8 +59,13 @@ std::vector<std::pair<std::string, int>> race_entries(Database& d, const std::st
 void install_race_classes(GameNatives& n, script::Module& menu) {
     GameNatives* np = &n;
     auto cls = make_class(menu, "MRaceData");
-    // available(label): the RACE table has the label (0x1A2A90).
-    static_fn(*cls, "available", [np](Vm&, const Value&, Args a) { return number(np->db().code(kRaceTable, arg_text(a, 0)) != kNoCode); });
+    // available(label): the RACE table has the label (0x1A2A90); an added race is not there while the game judges its event.
+    static_fn(*cls, "available", [np](Vm&, const Value&, Args a) {
+        const std::string label = arg_text(a, 0);
+        Database& d = np->db();
+        if (np->judging > 0 && d.db && d.db->mod_events().added_record(label)) return number(0);
+        return number(d.code(kRaceTable, label) != kNoCode);
+    });
     cls->construct = [np](Vm&, Args a) {
         auto race = std::make_shared<Object>("MRaceData");
         const std::string label = arg_text(a, 0);
@@ -511,7 +516,8 @@ s64 Runtime::race_finished(const RaceResult& r) {
     const std::string race = d.race_label(r.race, region());
     const u64 race_code = d.code(kRaceTable, race);
     const auto& campaign = n->config.campaign;
-    const auto record = campaign ? campaign->record(race) : race;
+    const std::string* added = campaign || !d.db ? nullptr : d.db->mod_events().added_record(race);
+    const std::string record = campaign ? campaign->record(race) : added ? *added : race;
     const int unit = record == race ? d.race_unit(race) : -1;
     // A mod event's race (a RACE row of formats/db/mod_events.h, its id 0x40000000 and up) has no unit in the save's array: its
     // record is kept by its label (GameState::mod_race_units).
@@ -613,6 +619,8 @@ s64 Runtime::race_finished(const RaceResult& r) {
             if (!r.watched && r.score >= 0) unit_score(w, r.score);
             if (p < s.race_session.best_place) {
                 if (recorded) unit_result(w, 2, u32(p));
+                // (The map shows a result once the present page has seen it, and that page leaves the added races out: shown now.)
+                if (added) w = (w & ~0xFF00u) | 0xF00u | (w >> 4 & 15) << 12;
                 s.race_session.best_place = p;
             }
             day.b1 = u8(p), day.word = best_lap;
