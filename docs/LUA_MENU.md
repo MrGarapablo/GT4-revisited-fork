@@ -40,7 +40,12 @@ another race in its place or gives it another course.
 Use API 2, `type = hud` and `gtauto = on` in `[extension]`. Define both functions below. They run offline in Gran Turismo
 mode, outside custom campaigns, and only for GT Auto's own page. The HUD callback is optional.
 
-`on_gtauto_items()` returns a list of up to eight buttons. The page has room for two, counting every mod's. Each has:
+`on_gtauto_items()` returns a list of up to eight buttons. GT Auto shows one or two services directly on the page.
+With three or more across all approved mods, **Additional Services** opens a scrolling list. Each row
+shows the service label and the mod ID. The selected service's help text appears below the list.
+Cancel returns to GT Auto without calling the selection hook.
+
+Each entry has these fields.
 
 | Field | Meaning |
 | --- | --- |

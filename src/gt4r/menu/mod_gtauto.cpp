@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <map>
+
 #include <vector>
 
 namespace gt4r::menu {
@@ -30,28 +30,28 @@ gt4r::mods::Host* active_host(Runtime& rt) {
 
 // The game's own words, in the languages of the European disc; any other language has the English.
 struct Words {
-    const char *language, *question, *now, *to, *price, *lost;
+    const char *language, *services, *question, *now, *to, *price, *lost;
     const char *no_car, *not_found, *credits, *not_loaded, *not_saved;
 };
 constexpr Words kWords[] = {
-    {"US", "Permanently replace this car?", "Now: ", "New: ", "Price: ",
+    {"US", "Additional Services", "Permanently replace this car?", "Now: ", "New: ", "Price: ",
      "Parts, settings and mileage are not kept.",
      "No car selected.", "The new car is not installed.", "Not enough credits.",
      "The car could not be loaded. Nothing was charged or changed.", "The game could not be saved. Nothing was charged or changed."},
-    {"ES", "¿Cambiar tu coche para siempre?", "Actual: ", "Nuevo: ", "Precio: ",
+    {"ES", "Servicios adicionales", "¿Cambiar tu coche para siempre?", "Actual: ", "Nuevo: ", "Precio: ",
      "No se conservan las piezas, los ajustes ni el kilometraje.",
      "No hay ningún coche seleccionado.", "El coche nuevo no está instalado.", "No tienes suficientes créditos.",
      "No se ha podido cargar el coche. No se ha cobrado ni cambiado nada.", "No se ha podido guardar la partida. No se ha cobrado ni cambiado nada."},
-    {"FR", "Remplacer définitivement votre voiture ?", "Actuelle : ", "Nouvelle : ", "Prix : ",
+    {"FR", "Services supplémentaires", "Remplacer définitivement votre voiture ?", "Actuelle : ", "Nouvelle : ", "Prix : ",
      "Les pièces, les réglages et le kilométrage ne sont pas conservés.",
      "Aucune voiture sélectionnée.", "La nouvelle voiture n'est pas installée.", "Crédits insuffisants.",
      "La voiture n'a pas pu être chargée. Rien n'a été débité ni modifié.", "La partie n'a pas pu être sauvegardée. Rien n'a été débité ni modifié."},
-    {"DE", "Auto dauerhaft ersetzen?", "Bisher: ", "Neu: ", "Preis: ",
+    {"DE", "Weitere Dienste", "Auto dauerhaft ersetzen?", "Bisher: ", "Neu: ", "Preis: ",
      "Teile, Einstellungen und Kilometerstand werden nicht übernommen.",
      "Kein Auto ausgewählt.", "Das neue Auto ist nicht installiert.", "Nicht genug Credits.",
      "Das Auto konnte nicht geladen werden. Es wurde nichts berechnet oder geändert.",
      "Das Spiel konnte nicht gespeichert werden. Es wurde nichts berechnet oder geändert."},
-    {"IT", "Sostituire definitivamente l'auto?", "Attuale: ", "Nuova: ", "Prezzo: ",
+    {"IT", "Altri servizi", "Sostituire definitivamente l'auto?", "Attuale: ", "Nuova: ", "Prezzo: ",
      "Parti, assetti e chilometraggio non vengono mantenuti.",
      "Nessuna auto selezionata.", "La nuova auto non è installata.", "Crediti insufficienti.",
      "Impossibile caricare l'auto. Non è stato addebitato né cambiato nulla.", "Impossibile salvare la partita. Non è stato addebitato né cambiato nulla."},
@@ -102,10 +102,7 @@ std::string car_line(std::string text) {
     return text + "...";
 }
 
-struct ButtonTarget {
-    std::string mod, item;
-};
-std::map<std::string, ButtonTarget> g_buttons; // by the widget's name
+std::vector<gt4r::mods::GtAutoItem> g_services; // in display order, for this visit
 std::weak_ptr<LiveWidget> g_asked;             // the page the scripts were asked for
 
 // The workshop scene is the disc's own oil change page (the mechanic slides under the car on the jack), dressed for the mod's
@@ -117,7 +114,8 @@ constexpr int kKeepFrames = 4;      // the picture with the old car kept
 constexpr int kDissolveFrames = 90; // and dissolved into the new one
 constexpr int kLoadFrames = 600;    // the longest wait for the page and for either car
 constexpr int kShowFrames = 120;    // the finished car on its turntable before the notice
-constexpr size_t kButtons = 2;      // (the page's free room)
+constexpr size_t kDirectButtons = 2;
+constexpr const char* kServicesPage = "GTAutoServices";
 
 // The sounds of the work, by the motion's time.
 struct Cue {
@@ -162,7 +160,7 @@ void play_se(Runtime& rt, const char* name) {
     rt.sound("sound", "play", script::Args(&arg, 1));
 }
 
-void set_button_visuals(const std::shared_ptr<LiveWidget>& w, const std::string& text, const std::string& icon) {
+void set_button_visuals(const std::shared_ptr<LiveWidget>& w, const std::string& text, const std::string& icon, bool compact) {
     const auto place = [&w](float x, float y, float width) {
         w->set_property("x", Value::number(x)), w->set_property("y", Value::number(y)), w->set_property("w", Value::number(width));
     };
@@ -170,17 +168,94 @@ void set_button_visuals(const std::shared_ptr<LiveWidget>& w, const std::string&
         std::erase_if(w->data.properties, [](const Property& p) { return p.name == "key" || p.name == "pack_pw" || p.name == "pack_ph"; });
         w->set_property("text", Value::string(text));
         w->set_property("adjust_scale", Value::integer(1));
-        place(-24, 82, 140); // under the icon
+        if (compact) place(-12, 74, 116);
+        else place(-24, 82, 140); // under the icon
     } else if (w->data.type == "ImageFace" || w->data.type == "MImageFace") {
         if (!icon.empty()) {
             w->set_property("visible", Value::integer(1));
             w->set_property("from_disk", Value::integer(0));
             w->set_property("image_path", Value::string(icon));
-            place(4, 0, 84);
-            w->set_property("h", Value::number(84));
-        } else if (w->name != "bg" && w->name != "bgf") w->set_property("visible", Value::integer(0));
+            if (compact) place(14, 10, 64);
+            else place(4, 0, 84);
+            w->set_property("h", Value::number(compact ? 64 : 84));
+        } else w->set_property("visible", Value::integer(0));
     }
-    for (const auto& c : w->children) set_button_visuals(c, text, icon);
+    for (const auto& c : w->children) set_button_visuals(c, text, icon, compact);
+}
+
+// A small red tool case for the menu and services without an icon.
+void add_toolbox(Runtime& rt, LiveWidget& button) {
+    static const auto icon = parse_layout(std::string_view(R"(Composite {
+        name string {"Toolbox"} geometry rectangle {15 13 68 62}
+        children [10] {
+            ColorFace { geometry rectangle {2 19 66 42} round digit {4} color [1] { RGBA {0 0 0 95} } }
+            ColorFace { geometry rectangle {19 6 28 12} round digit {3} color [1] { RGBA {42 39 39 255} } }
+            ColorFace { geometry rectangle {23 10 20 4} color [1] { RGBA {154 75 23 255} } }
+            ColorFace { geometry rectangle {23 6 20 1} color [1] { RGBA {147 142 132 255} } }
+            ColorFace { geometry rectangle {0 14 65 43} round digit {3} color [1] { RGBA {64 22 14 255} } }
+            ColorFace { geometry rectangle {1 15 63 14} color [4] { RGBA {255 123 79 255} RGBA {245 74 44 255} RGBA {130 15 12 255} RGBA {207 29 16 255} } }
+            ColorFace { geometry rectangle {1 31 63 24} color [4] { RGBA {224 34 20 255} RGBA {178 25 16 255} RGBA {105 10 6 255} RGBA {188 23 14 255} } }
+            ColorFace { geometry rectangle {9 25 7 12} color [4] { RGBA {255 255 246 255} RGBA {156 153 145 255} RGBA {74 71 68 255} RGBA {207 208 203 255} } }
+            ColorFace { geometry rectangle {49 25 7 12} color [4] { RGBA {255 255 246 255} RGBA {156 153 145 255} RGBA {74 71 68 255} RGBA {207 208 203 255} } }
+            ColorFace { geometry rectangle {25 36 15 5} color [1] { RGBA {250 205 88 255} } }
+        }
+    })"));
+    button.append(LiveWidget::build(icon, {}, &rt));
+}
+
+void open_services(Runtime& rt, LiveWidget& root) {
+    // Use the same scrolling, cursor and pointer handling as the disc's lists.
+    static const auto layout = parse_layout(std::string_view(R"(RootWindow {
+        name string {"GTAutoServices"} geometry rectangle {0 0 640 480}
+        children [10] {
+            ColorFace { geometry rectangle {0 0 640 480} color [1] { RGBA {0 0 0 136} } }
+            ColorFace { name string {"panel"} geometry rectangle {108 84 424 312} color [1] { RGBA {10 11 14 241} } }
+            ColorFace { name string {"rule"} geometry rectangle {108 84 424 3} color [1] { RGBA {255 191 38 255} } }
+            TextFace { name string {"title"} align digit {3} geometry rectangle {127 96 315 24} font string {"hm_16"} text_color RGBA {255 212 74 255} }
+            TextFace { name string {"count"} align digit {5} geometry rectangle {454 96 58 24} font string {"hn_14"} adjust_scale digit {1} }
+            SelectBox { name string {"list"} geometry rectangle {120 128 400 216} direction digit {1} alignment digit {1} clip digit {1} }
+            ColorFace { name string {"track"} geometry rectangle {523 128 4 216} color [1] { RGBA {74 71 68 255} } }
+            ColorFace { name string {"thumb"} geometry rectangle {523 128 4 36} color [1] { RGBA {255 200 55 255} } }
+            ColorFace { name string {"divider"} geometry rectangle {120 350 400 1} color [1] { RGBA {123 112 98 255} } }
+            TextFace { name string {"hint"} geometry rectangle {129 361 382 24} font string {"hn_14"} adjust_scale digit {1} }
+        }
+    })"));
+    static const auto row = parse_layout(std::string_view(R"(Composite {
+        name string {"item"} geometry rectangle {0 0 400 36}
+        children [5] {
+            ColorFace { geometry rectangle {0 0 400 35} color [1] { RGBA {50 49 48 238} } }
+            ColorFace { geometry rectangle {0 0 400 35} visible_condition digit {2} color [1] { RGBA {133 79 6 255} } }
+            ColorFace { geometry rectangle {0 0 4 35} visible_condition digit {2} color [1] { RGBA {255 201 43 255} } }
+            TextFace { name string {"label"} align digit {3} geometry rectangle {16 6 222 23} font string {"hm_16"} adjust_scale digit {1} text_color RGBA {255 255 255 255} }
+            TextFace { name string {"mod"} align digit {5} geometry rectangle {248 7 140 20} font string {"hn_14"} adjust_scale digit {1} }
+        }
+    })"));
+    auto page = LiveWidget::build(layout, {}, &rt);
+    page->set_property("bgm", Value::string(root.data.text("bgm")));
+    page->child("title")->set_property("text", Value::string(words(rt).services));
+    auto list = page->child("list");
+    for (const auto& item : g_services) {
+        auto entry = LiveWidget::build(row, {}, &rt);
+        entry->child("label")->set_property("text", Value::string(item.label));
+        entry->child("mod")->set_property("text", Value::string(item.mod));
+        list->append(entry);
+    }
+    const float height = std::min(216.f, list->item_h * float(g_services.size()));
+    const float inset = (216 - height) / 2;
+    page->child("panel")->set_property("y", Value::number(84 + inset));
+    page->child("panel")->set_property("h", Value::number(96 + height));
+    page->child("rule")->set_property("y", Value::number(84 + inset));
+    page->child("title")->set_property("y", Value::number(96 + inset));
+    page->child("count")->set_property("y", Value::number(96 + inset));
+    list->set_property("y", Value::number(128 + inset));
+    page->child("divider")->set_property("y", Value::number(350 - inset));
+    page->child("hint")->set_property("y", Value::number(361 - inset));
+    list->set_property("h", Value::number(height));
+    for (const char* name : {"track", "thumb"})
+        page->child(name)->set_property("visible", Value::integer(height < list->item_h * float(g_services.size())));
+    select_box_layout(*list, true);
+    rt.open_page(page, false);
+    play_se(rt, "cursor");
 }
 
 // `kind`: the dialog's: 0 information, 2 a warning.
@@ -368,34 +443,48 @@ void gtauto_page(Runtime& rt) {
     LiveWidget* parent = wing ? wing->parent_widget() : nullptr;
     if (!parent) return;
     g_asked = page->self();
-    g_buttons.clear();
-
+    g_services = host->collect_gtauto_items();
+    const bool overflow = g_services.size() > kDirectButtons;
     const std::optional<Rect> base = wing->data.rect("geometry");
-    size_t made = 0;
-    for (const gt4r::mods::GtAutoItem& item : host->collect_gtauto_items()) {
-        if (made == kButtons) {
-            LOG_WARN("GT Auto: no room for '%s' of %s", item.label.c_str(), item.mod.c_str());
-            continue;
-        }
+    for (size_t made = 0; made < (overflow ? 1 : g_services.size()); ++made) {
+        const auto& item = g_services[made];
+        const std::string label = overflow ? words(rt).services : item.label;
         const std::string name = "lua_gtauto_" + std::to_string(made) + "_"; // (a digit at the end is append's own)
         const std::shared_ptr<LiveWidget> button = wing->copy();
         button->rename(name);
         for (const char* handler : {"onFocusEnter", "onFocusLeave", "onActivate"}) button->members.erase(handler); // (the wing shop's)
         button->set_property("tooltip_key", Value::string({}));
-        button->set_property("tooltip_text", Value::string(item.tooltip.empty() ? item.label : item.tooltip));
-        // Up the right side from the wing shop, as the car wash is on the left.
-        button->set_property("x", Value::number((base ? base->x : 380) + 58));
-        button->set_property("y", Value::number((base ? base->y : 310) - 128 - float(made) * 104));
-        button->set_property("w", Value::number(96)), button->set_property("h", Value::number(108));
-        const bool icon = !item.icon.empty() && host->find_image(item.mod, item.icon);
-        set_button_visuals(button, item.label, icon ? std::string(kGtAutoImages) + item.mod + "/" + item.icon : std::string());
+        button->set_property("tooltip_text", Value::string(overflow || item.tooltip.empty() ? label : item.tooltip));
+        // The space above Oil Change is shorter than the one above the Wing Shop.
+        const bool compact = made != 0 || overflow;
+        button->set_property("x", Value::number(compact ? 152.f : (base ? base->x : 380) + 58));
+        button->set_property("y", Value::number(compact ? 158.f : (base ? base->y : 310) - 128));
+        button->set_property("w", Value::number(96)), button->set_property("h", Value::number(compact ? 98 : 108));
+        const bool icon = !overflow && !item.icon.empty() && host->find_image(item.mod, item.icon);
+        set_button_visuals(button, label, icon ? std::string(kGtAutoImages) + item.mod + "/" + item.icon : std::string(), compact);
+        if (!icon) add_toolbox(rt, *button);
         parent->append(button);
-        g_buttons[name] = {item.mod, item.id};
-        ++made;
     }
 }
 
 void gtauto_tick(Runtime& rt) {
+    if (auto* page = rt.current_page(); page && page->name == kServicesPage) {
+        const auto list = page->child("list");
+        const size_t index = size_t(list->index());
+        if (const float total = list->item_h * float(g_services.size()); total > 216) {
+            const float height = std::max(8.f, 216.f * 216.f / total);
+            const auto thumb = page->child("thumb");
+            thumb->set_property("h", Value::number(height));
+            thumb->set_property("y", Value::number(128 - list->scroll * (216 - height) / (total - 216)));
+        }
+        if (index < g_services.size() && page->index() != int(index + 1)) {
+            page->set_property("index", Value::integer(int(index + 1)));
+            page->child("count")->set_property("text", Value::string(std::to_string(index + 1) + " / " + std::to_string(g_services.size())));
+            const auto& item = g_services[index];
+            page->child("hint")->set_property("text", Value::string(item.tooltip.empty() ? item.label : item.tooltip));
+        }
+        return;
+    }
     using Phase = WorkScene::Phase;
     if (g_scene.phase == Phase::Idle) return;
     if (g_scene.runtime != &rt || rt.project_name() != "gtmode") {
@@ -488,6 +577,11 @@ void gtauto_tick(Runtime& rt) {
 }
 
 bool gtauto_key(Runtime& rt, Key key) {
+    if (auto* page = rt.current_page(); key == Key::Cancel && page && page->name == kServicesPage) {
+        rt.close_page(page->self());
+        play_se(rt, "cancel");
+        return true;
+    }
     using Phase = WorkScene::Phase;
     if (g_scene.phase == Phase::Idle || g_scene.runtime != &rt) return false;
     const LiveWidget* top = rt.current_page();
@@ -516,9 +610,21 @@ std::string gtauto_question(Runtime& rt, const gt4r::mods::GtAutoRequest& reques
 }
 
 bool gtauto_activate(Runtime& rt, LiveWidget& page, LiveWidget& focus) {
-    if (page.name != kRootPage) return false;
-    const auto it = g_buttons.find(focus.name);
-    if (it == g_buttons.end()) return false;
+    size_t index = 0;
+    if (page.name == kServicesPage) {
+        index = size_t(page.child("list")->index());
+        rt.close_page(page.self());
+    } else {
+        if (page.name != kRootPage || g_asked.lock().get() != &page) return false;
+        if (focus.name == "lua_gtauto_1_") index = 1;
+        else if (focus.name != "lua_gtauto_0_") return false;
+        if (g_services.size() > kDirectButtons) {
+            open_services(rt, page);
+            return true;
+        }
+    }
+    if (index >= g_services.size()) return true;
+    const auto& item = g_services[index];
     gt4r::mods::Host* host = active_host(rt);
     const auto n = natives_of(rt);
     if (!host || !n || g_scene.phase != WorkScene::Phase::Idle) return true;
@@ -533,8 +639,8 @@ bool gtauto_activate(Runtime& rt, LiveWidget& page, LiveWidget& focus) {
     const std::string car = s.garage[size_t(s.riding_car)].car;
     const db::CarEntry* entry = n->db().car(car);
     const auto has_car = [n](std::string_view label) { return n->db().car(std::string(label)) != nullptr; };
-    const std::string mod = it->second.mod;
-    gt4r::mods::GtAutoRequest request = host->select_gtauto_item(mod, it->second.item, car, entry ? entry->name : car, s.money, has_car);
+    const std::string mod = item.mod;
+    gt4r::mods::GtAutoRequest request = host->select_gtauto_item(mod, item.id, car, entry ? entry->name : car, s.money, has_car);
     if (request.replace_car.empty()) {
         if (!request.message.empty()) open_notice(rt, request.message, 0);
         return true;

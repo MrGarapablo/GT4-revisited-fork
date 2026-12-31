@@ -214,6 +214,53 @@ TEST(garage_exchange_validates_before_debit) {
     CHECK(!game.exchange_car(0, "original", car, 0));
 }
 
+// Multiple scripts may use the same item id. Every entry must still reach its owner.
+TEST(disc_lua_gtauto_services) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    using menu::Key;
+    for (int count : {2, 3, 8}) {
+        Shop shop("services_" + std::to_string(count));
+        const auto extra = shop.root / "mods" / "zz_shop";
+        std::filesystem::create_directories(extra);
+        std::ofstream(extra / "mod.ini") << "[extension]\napi=2\ntype=hud\ngtauto=on\n";
+        std::ofstream(extra / "main.lua") << "function on_gtauto_items() local t={{id='work',label='Other'}} "
+            "for i=3," << count << " do t[#t+1]={id='x'..i,label='Option '..i} end return t end\n"
+            "function on_gtauto_select(id,g) return {message='Selected '..id} end";
+        shop.fs.scan_mods((shop.root / "mods").string(), &shop.config);
+        shop.host.reload(&shop.fs, shop.config);
+        const auto* extra_mod = shop.host.find("zz_shop");
+        CHECK(extra_mod && extra_mod->available());
+        if (!extra_mod) return;
+        extra_mod->allow(shop.config, true);
+        shop.host.reload(&shop.fs, shop.config);
+        const auto f = with_a_used_car(shop, *disc);
+        CHECK(to_gt_auto(*f));
+        if (count == 2) {
+            CHECK(f->focus_on("lua_gtauto_1_"));
+        } else {
+            f->press({Key::Accept});
+            CHECK(f->page() == "GTAutoServices");
+            if (f->page() != "GTAutoServices") return;
+            f->press({Key::Down, Key::Cancel});
+            CHECK(f->page() == "GTAutoRoot" && f->focus() == "lua_gtauto_0_");
+            f->press({Key::Accept});
+            auto list = f->rt->current_page()->child("list");
+            CHECK(list && list->children.size() == size_t(count));
+            if (!list) return;
+            for (int i = 1; i < count; ++i) f->press({Key::Down});
+            f->frames(60);
+            CHECK(list->index() == count - 1);
+            if (count > 6) CHECK(list->scroll < 0);
+        }
+        f->press({Key::Accept});
+        f->frames(60);
+        const std::string expected = count == 2 ? "work" : "x" + std::to_string(count);
+        CHECK(dialog(*f).find("Selected " + expected) != std::string::npos);
+        CHECK(f->rt->game().money == 1'000'000 && driven(*f).car == "civic_sir2_92" && f->clean());
+    }
+}
+
 // Both cars, the price and what is lost are always there, whatever the script says.
 TEST(disc_lua_gtauto_question) {
     Disc* disc = gt4_disc();
