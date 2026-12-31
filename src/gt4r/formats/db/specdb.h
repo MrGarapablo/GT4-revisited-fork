@@ -7,7 +7,7 @@
 #include "gt4r/base/types.h"
 #include "gt4r/formats/db/mod_course_menu.h"
 #include "formats/course/course_weather.h"
-#include "overlay/overlay.h"
+#include "gt4r/mods/lua.h"
 
 #include <functional>
 #include <map>
@@ -206,7 +206,7 @@ public:
     // Selected before the first table is read. Other databases keep their usual add-on events.
     void set_campaign(std::shared_ptr<const campaign::Resolved> c) { campaign_ = std::move(c); }
     const std::shared_ptr<const campaign::Resolved>& campaign() const { return campaign_; }
-    using EventHook = std::function<std::vector<gt3r::overlay::EventRaceAddition>(const std::function<bool(std::string_view)>&)>;
+    using EventHook = std::function<std::vector<gt4r::mods::EventRaceAddition>(const std::function<bool(std::string_view)>&)>;
     // Races the approved Lua mods add (Host::collect_event_races). Selected before the first table is read, on the main
     // thread only: the hook runs scripts. Databases read elsewhere have none.
     void set_event_hook(EventHook hook) { event_hook_ = std::move(hook); }

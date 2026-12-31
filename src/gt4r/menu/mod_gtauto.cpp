@@ -8,7 +8,7 @@
 
 #include "base/log.h"
 #include "formats/png_reader.h"
-#include "overlay/overlay.h"
+#include "gt4r/mods/lua.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,8 +23,8 @@ using script::Value;
 namespace {
 
 // Gran Turismo mode offline, with the disc's own career (a campaign sets its own rules).
-gt3r::overlay::Host* active_host(Runtime& rt) {
-    gt3r::overlay::Host* host = rt.config().overlays;
+gt4r::mods::Host* active_host(Runtime& rt) {
+    gt4r::mods::Host* host = rt.config().overlays;
     return host && !rt.config().campaign && rt.project_name() == "gtmode" && host->gtauto_active() ? host : nullptr;
 }
 
@@ -34,24 +34,24 @@ struct Words {
     const char *no_car, *not_found, *credits, *not_loaded, *not_saved;
 };
 constexpr Words kWords[] = {
-    {"US", "Replace your car?", "Now: ", "New: ", "Price: ",
+    {"US", "Permanently replace this car?", "Now: ", "New: ", "Price: ",
      "Parts, settings and mileage are not kept.",
      "No car selected.", "The new car is not installed.", "Not enough credits.",
      "The car could not be loaded. Nothing was charged or changed.", "The game could not be saved. Nothing was charged or changed."},
-    {"ES", "¿Cambiar tu coche?", "Actual: ", "Nuevo: ", "Precio: ",
+    {"ES", "¿Cambiar tu coche para siempre?", "Actual: ", "Nuevo: ", "Precio: ",
      "No se conservan las piezas, los ajustes ni el kilometraje.",
      "No hay ningún coche seleccionado.", "El coche nuevo no está instalado.", "No tienes suficientes créditos.",
      "No se ha podido cargar el coche. No se ha cobrado ni cambiado nada.", "No se ha podido guardar la partida. No se ha cobrado ni cambiado nada."},
-    {"FR", "Remplacer votre voiture ?", "Actuelle : ", "Nouvelle : ", "Prix : ",
+    {"FR", "Remplacer définitivement votre voiture ?", "Actuelle : ", "Nouvelle : ", "Prix : ",
      "Les pièces, les réglages et le kilométrage ne sont pas conservés.",
      "Aucune voiture sélectionnée.", "La nouvelle voiture n'est pas installée.", "Crédits insuffisants.",
      "La voiture n'a pas pu être chargée. Rien n'a été débité ni modifié.", "La partie n'a pas pu être sauvegardée. Rien n'a été débité ni modifié."},
-    {"DE", "Auto ersetzen?", "Bisher: ", "Neu: ", "Preis: ",
+    {"DE", "Auto dauerhaft ersetzen?", "Bisher: ", "Neu: ", "Preis: ",
      "Teile, Einstellungen und Kilometerstand werden nicht übernommen.",
      "Kein Auto ausgewählt.", "Das neue Auto ist nicht installiert.", "Nicht genug Credits.",
      "Das Auto konnte nicht geladen werden. Es wurde nichts berechnet oder geändert.",
      "Das Spiel konnte nicht gespeichert werden. Es wurde nichts berechnet oder geändert."},
-    {"IT", "Sostituire l'auto?", "Attuale: ", "Nuova: ", "Prezzo: ",
+    {"IT", "Sostituire definitivamente l'auto?", "Attuale: ", "Nuova: ", "Prezzo: ",
      "Parti, assetti e chilometraggio non vengono mantenuti.",
      "Nessuna auto selezionata.", "La nuova auto non è installata.", "Crediti insufficienti.",
      "Impossibile caricare l'auto. Non è stato addebitato né cambiato nulla.", "Impossibile salvare la partita. Non è stato addebitato né cambiato nulla."},
@@ -136,7 +136,7 @@ struct WorkScene {
     size_t cue = 0;
     bool converted = false, skipped = false;
     std::string mod;
-    gt3r::overlay::GtAutoRequest request;
+    gt4r::mods::GtAutoRequest request;
     int slot = -1; // the garage's place and the car it was asked for
     std::string old_car;
     // What the page had before it was dressed, put back when it is left.
@@ -261,7 +261,7 @@ void dress_page(Runtime& rt, LiveWidget& page) {
 
 // The new car as it is sold; none when it cannot be made.
 std::optional<GarageEntry> new_car(GameNatives& n) {
-    const gt3r::overlay::GtAutoRequest& r = g_scene.request;
+    const gt4r::mods::GtAutoRequest& r = g_scene.request;
     GarageEntry e;
     CarRecord record;
     if (!set_car(n.db(), record, r.replace_car, r.paint)) return std::nullopt;
@@ -279,14 +279,10 @@ bool convert_car(Runtime& rt) {
     const s64 cost = g_scene.request.cost;
     const int slot = g_scene.slot;
     auto to = new_car(*n);
-    if (!to || s.money < cost || s.riding_car != slot || slot < 0 || size_t(slot) >= s.garage.size()) return false;
-    GarageEntry& e = s.garage[size_t(slot)];
-    if (!e.used || e.car != g_scene.old_car) return false;
-    if (!e.record) e.record = car_from_entry(n->db(), s, slot, false)->own;
-    const GarageEntry before = e;
+    if (!to || slot < 0 || size_t(slot) >= s.garage.size()) return false;
+    const GarageEntry before = s.garage[size_t(slot)];
     const bool need_save = s.need_save;
-    s.convert_car(slot, std::move(*to), n->db().db->mod_cars().def(before.car) != nullptr);
-    s.money -= cost, s.need_save = true;
+    if (!s.exchange_car(slot, g_scene.old_car, std::move(*to), cost)) return false;
     if (!autosave(rt, false)) {
         s.garage[size_t(slot)] = before, s.money += cost, s.need_save = need_save;
         autosave(rt, false); // (what was written of it, taken back if the card can be written again)
@@ -352,7 +348,7 @@ void give_up(Runtime& rt, const char* why) {
 
 } // namespace
 
-std::optional<gt3r::Tex1::Image> gtauto_image(const gt3r::overlay::Host* host, std::string_view path) {
+std::optional<gt3r::Tex1::Image> gtauto_image(const gt4r::mods::Host* host, std::string_view path) {
     if (!host || !path.starts_with(kGtAutoImages)) return std::nullopt;
     path.remove_prefix(kGtAutoImages.size());
     const size_t slash = path.rfind('/');
@@ -367,7 +363,7 @@ std::optional<gt3r::Tex1::Image> gtauto_image(const gt3r::overlay::Host* host, s
 void gtauto_page(Runtime& rt) {
     LiveWidget* page = rt.current_page();
     if (!page || page->name != kRootPage || g_asked.lock().get() == page) return;
-    gt3r::overlay::Host* host = active_host(rt);
+    gt4r::mods::Host* host = active_host(rt);
     const std::shared_ptr<LiveWidget> wing = host ? find_recursive(*page, "Wing") : nullptr;
     LiveWidget* parent = wing ? wing->parent_widget() : nullptr;
     if (!parent) return;
@@ -376,7 +372,7 @@ void gtauto_page(Runtime& rt) {
 
     const std::optional<Rect> base = wing->data.rect("geometry");
     size_t made = 0;
-    for (const gt3r::overlay::GtAutoItem& item : host->collect_gtauto_items()) {
+    for (const gt4r::mods::GtAutoItem& item : host->collect_gtauto_items()) {
         if (made == kButtons) {
             LOG_WARN("GT Auto: no room for '%s' of %s", item.label.c_str(), item.mod.c_str());
             continue;
@@ -506,7 +502,7 @@ bool gtauto_key(Runtime& rt, Key key) {
     return true;
 }
 
-std::string gtauto_question(Runtime& rt, const gt3r::overlay::GtAutoRequest& request) {
+std::string gtauto_question(Runtime& rt, const gt4r::mods::GtAutoRequest& request) {
     const auto n = natives_of(rt);
     if (!n) return {};
     const Words& w = words(rt);
@@ -523,7 +519,7 @@ bool gtauto_activate(Runtime& rt, LiveWidget& page, LiveWidget& focus) {
     if (page.name != kRootPage) return false;
     const auto it = g_buttons.find(focus.name);
     if (it == g_buttons.end()) return false;
-    gt3r::overlay::Host* host = active_host(rt);
+    gt4r::mods::Host* host = active_host(rt);
     const auto n = natives_of(rt);
     if (!host || !n || g_scene.phase != WorkScene::Phase::Idle) return true;
     const Words& w = words(rt);
@@ -538,7 +534,7 @@ bool gtauto_activate(Runtime& rt, LiveWidget& page, LiveWidget& focus) {
     const db::CarEntry* entry = n->db().car(car);
     const auto has_car = [n](std::string_view label) { return n->db().car(std::string(label)) != nullptr; };
     const std::string mod = it->second.mod;
-    gt3r::overlay::GtAutoRequest request = host->select_gtauto_item(mod, it->second.item, car, entry ? entry->name : car, s.money, has_car);
+    gt4r::mods::GtAutoRequest request = host->select_gtauto_item(mod, it->second.item, car, entry ? entry->name : car, s.money, has_car);
     if (request.replace_car.empty()) {
         if (!request.message.empty()) open_notice(rt, request.message, 0);
         return true;

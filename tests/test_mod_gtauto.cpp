@@ -1,5 +1,5 @@
 // The Lua mods' conversions in GT Auto (menu/mod_gtauto.cpp): the game's question, the change paid and saved at once, a model that
-// never appears, and the original back when the new car's mod is gone.
+// never appears, and a reserved place when the new car's mod is gone.
 
 #include "menu_run_flow.h"
 
@@ -9,7 +9,7 @@
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/mod_gtauto.h"
 #include "gt4r/menu/no_card.h"
-#include "overlay/overlay.h"
+#include "gt4r/mods/lua.h"
 #include "vfs/vfs.h"
 
 #include <filesystem>
@@ -26,7 +26,7 @@ struct Shop {
     std::filesystem::path root, data;
     gt3r::IniDocument config;
     gt3r::Vfs fs{nullptr};
-    gt3r::overlay::Host host;
+    gt4r::mods::Host host;
     std::shared_ptr<std::string> cars = std::make_shared<std::string>();
     std::string list;
 
@@ -249,7 +249,7 @@ TEST(disc_lua_gtauto_converts_at_once) {
         // The game on the card is already the new one: the app closed here loses nothing.
         const auto again = started_again(shop, *disc);
         CHECK(driven(*again).car == "ga_race" && again->rt->game().money == 750'000);
-        CHECK(driven(*again).older.size() == 1 && same(driven(*again).older[0], before));
+        CHECK(again->rt->game().garage_count() == 1);
     }
     play(*f, "", [&] { return f->page() == "ConfirmDialog"; });
     f->frames(60);
@@ -276,7 +276,7 @@ TEST(disc_lua_gtauto_model_never_appears) {
         f->frames(60);
         std::printf("  %s: given up after %d pictures\n", old_one ? "the original" : "the new car", pictures);
         CHECK(dialog(*f).find("Nothing was charged") != std::string::npos);
-        CHECK(same(driven(*f), before) && driven(*f).older.empty() && f->rt->game().money == 1'000'000);
+        CHECK(same(driven(*f), before) && f->rt->game().money == 1'000'000);
         CHECK(std::filesystem::last_write_time(file + "garage") == written);
         f->press({menu::Key::Accept});
         f->frames(300);
@@ -298,34 +298,31 @@ TEST(disc_lua_gtauto_save_fails) {
     const menu::GarageEntry before = driven(*f);
     CHECK(to_gt_auto(*f));
     accept_work(*f);
-    // (a folder where the file of the originals goes: it cannot be written)
-    std::string blocked = menu::natives_of(*f->rt)->card().folder();
-    blocked.pop_back();
-    std::filesystem::create_directories(blocked + ".modgarage/x");
+    // Simulate an incomplete card in the isolated test directory.
+    std::filesystem::rename(menu::natives_of(*f->rt)->card().folder() + "garage",
+                            menu::natives_of(*f->rt)->card().folder() + "garage.bak");
     play(*f, "", [&] { return scene_car(*f) == nullptr ? false : f->page() == "ConfirmDialog"; });
     CHECK(dialog(*f).find("could not be saved") != std::string::npos);
-    CHECK(same(driven(*f), before) && driven(*f).older.empty() && f->rt->game().money == 1'000'000);
+    CHECK(same(driven(*f), before) && f->rt->game().money == 1'000'000);
 }
 
-// The new car's mod removed: the original as it was handed over, in the same place of a full garage. The mod back: the new car,
-// one car all along.
-TEST(disc_lua_gtauto_original_back) {
+// The replacement remains the only saved car even while unavailable.
+TEST(disc_lua_gtauto_missing_replacement) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
     Shop shop("back");
-    menu::GarageEntry before;
     {
         const auto f = with_a_used_car(shop, *disc);
         menu::GarageEntry other;
         other.car = driven(*f).car, other.day = f->rt->game().today;
         while (f->rt->game().add_car(other) >= 0) {}
-        before = driven(*f);
         convert(*f, "ga_race");
         CHECK(f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
         // With the game running.
         shop.cars->clear();
         menu::refresh_mod_cars(*f->rt);
-        CHECK(same(driven(*f), before) && f->rt->game().riding_car == 0);
+        CHECK(f->rt->game().riding_car == -1 && f->rt->game().garage[0].missing());
+        CHECK(f->rt->game().add_car(other) == -1);
         *shop.cars = shop.list;
         menu::refresh_mod_cars(*f->rt);
         CHECK(driven(*f).car == "ga_race" && f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
@@ -335,37 +332,30 @@ TEST(disc_lua_gtauto_original_back) {
     shop.cars->clear();
     for (int i = 0; i < 2; ++i) { // (and again after a save without the mod)
         const auto f = started_again(shop, *disc);
-        CHECK(f->rt->game().riding_car == 0 && same(driven(*f), before) && f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
+        CHECK(f->rt->game().riding_car == -1 && f->rt->game().garage[0].missing());
         CHECK(menu::save_game_now(*f->rt).empty());
     }
     *shop.cars = shop.list;
     const auto f = started_again(shop, *disc);
     CHECK(driven(*f).car == "ga_race" && driven(*f).record && driven(*f).record->odometer() == 5'000);
-    CHECK(f->rt->game().garage_count() == int(menu::GameState::kGarageSize) && driven(*f).older.size() == 1 && same(driven(*f).older[0], before));
+    CHECK(f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
 }
 
-// A conversion of a converted car: each one removed gives the one before.
+// A second swap does not retain either previous car.
 TEST(disc_lua_gtauto_twice) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
     Shop shop("twice");
-    menu::GarageEntry before;
     {
         const auto f = with_a_used_car(shop, *disc);
-        before = driven(*f);
         convert(*f, "ga_race");
         CHECK(f->focus_on("lua_gtauto_0_"));
         accept_work(*f);
         play(*f, "", [&] { return driven(*f).car == "ga_race_2"; });
-        CHECK(driven(*f).car == "ga_race_2" && driven(*f).older.size() == 2 && f->rt->game().money == 500'000);
+        CHECK(driven(*f).car == "ga_race_2" && f->rt->game().money == 500'000);
     }
-    const auto start = [&](const std::string& list) {
-        *shop.cars = list;
-        const auto f = started_again(shop, *disc);
-        CHECK(f->rt->game().garage_count() == 1);
-        return driven(*f);
-    };
-    CHECK(start(shop.list.substr(0, shop.list.find('\n') + 1)).car == "ga_race");
-    CHECK(same(start(""), before));
-    CHECK(start(shop.list).car == "ga_race_2");
+    *shop.cars = shop.list.substr(0, shop.list.find('\n') + 1);
+    CHECK(started_again(shop, *disc)->rt->game().garage[0].missing());
+    *shop.cars = shop.list;
+    CHECK(driven(*started_again(shop, *disc)).car == "ga_race_2");
 }

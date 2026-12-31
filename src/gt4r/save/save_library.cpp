@@ -96,7 +96,6 @@ bool SaveLibrary::remove(const std::string& card) {
     if (!holds_game(card)) return false;
     if (!host::remove_all((fs::path(card) / game_).string())) return false;
     if (!host::remove_all((fs::path(card) / (game_ + ".modevents")).string())) return false;
-    if (!host::remove_all((fs::path(card) / (game_ + ".modgarage")).string())) return false;
     if (fs::path(card).parent_path().filename() == "games" && host::entries(card).empty()) host::remove(card);
     return true;
 }
@@ -106,7 +105,7 @@ u64 SaveLibrary::change_mark(const std::string& card) const {
     u64 mark = 0xCBF29CE484222325ull;
     const auto base = game_file(card);
     for (const std::string& p : {base, (fs::path(card) / game_ / "garage").string(), base + ".campaign", base + ".pending",
-                                 (fs::path(card) / (game_ + ".modevents")).string(), (fs::path(card) / (game_ + ".modgarage")).string()}) {
+                                 (fs::path(card) / (game_ + ".modevents")).string()}) {
         const std::optional<std::time_t> t = host::mtime(p);
         const u64 size = host::size(p).value_or(0);
         for (const u64 v : {t ? u64(*t) : u64(0), size}) mark = (mark ^ v) * 0x100000001B3ull;

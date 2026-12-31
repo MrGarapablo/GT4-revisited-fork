@@ -210,11 +210,6 @@ struct GarageEntry {
     CarRecord saved_record() const;
     void refresh_livery();
     bool missing() const { return missing_code != ~u64(0) && !used && car.empty(); }
-    // The other cars of a place whose car was converted in GT Auto, in the order they had it, each as it left it: `older` those
-    // handed over before this one, `newer` those whose mods are missing while this one stands in for them.
-    std::vector<GarageEntry> older, newer;
-    // Whether the place holds a car, shown or missing (a sold one keeps its code).
-    bool held() const { return used || (missing() && (kept_flags & 1)); }
 };
 
 // A day of the calendar's diary (16 bytes; save.md "The calendar"): what was done that day.
@@ -323,13 +318,9 @@ struct GameState {
     u32 garage_key = 0, garage_serial = 0;
     std::array<s32, 4> garage_kept{}; // the four words after the key (not named)
     int garage_count() const;
+    // Exchange the car being driven in place. The caller owns confirmation and persistence.
+    bool exchange_car(int slot, std::string_view expected, GarageEntry replacement, s64 price);
     int add_car(GarageEntry e); // the first free place; -1 when full
-    // The car of `slot` converted into another (GT Auto's, mod_gtauto.h): `to` takes its place and it is kept as it is.
-    // `from_mod`: it is a mod's car, which can go missing in its turn, so the ones before it are kept too.
-    void convert_car(int slot, GarageEntry to, bool from_mod);
-    // Each converted place shows the newest of its cars that is not missing (all of them missing: as it is). Called once the
-    // garage's cars are known: a game loaded, the mods changed.
-    void settle_conversions();
     static constexpr size_t kGarageSize = 1000;
 
     // Records: a race's result by its unit (the RACE table's place of its label), the license

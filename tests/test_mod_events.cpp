@@ -12,7 +12,7 @@
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
 #include "base/config.h"
-#include "overlay/overlay.h"
+#include "gt4r/mods/lua.h"
 #include "vfs/mod_archive.h"
 #include "vfs/vfs.h"
 #include "gt4r/formats/db/race_events.h"
@@ -1656,7 +1656,7 @@ TEST(disc_lua_added_races) {
     db.set_event_hook([&calls](const auto& has_course) {
         ++calls;
         CHECK(has_course("tsukuba") && !has_course("nowhere"));
-        return std::vector<gt3r::overlay::EventRaceAddition>{
+        return std::vector<gt4r::mods::EventRaceAddition>{
             {"a", "am_sunday", "x", "tsukuba", 3}, {"b c", "am_sunday", "x", "mini", 0}, {"b c", "am_sunday", "y", "nowhere", 1}, {"b c", "no_event", "z", "mini", 1}};
     });
     const db::Labels *before = plain.labels("RACE"), *races = db.labels("RACE"), *courses = db.labels("COURSE");
@@ -1695,7 +1695,7 @@ struct RaceMods {
     std::filesystem::path root;
     gt3r::IniDocument config;
     gt3r::Vfs fs{nullptr};
-    gt3r::overlay::Host host;
+    gt4r::mods::Host host;
     explicit RaceMods(const std::string& name) : root(std::filesystem::temp_directory_path() / ("gt4r_test_added_races_" + name)) {
         std::filesystem::remove_all(root);
     }

@@ -330,7 +330,7 @@ void SpecDb::prepare_mods() {
         for (const auto& s : ev.statuses())
             if (!s.loaded()) throw FormatError(s.file + " " + s.error);
     } else if (!prologue_) {
-        std::vector<gt3r::overlay::EventRaceAddition> lua_races;
+        std::vector<gt4r::mods::EventRaceAddition> lua_races;
         if (event_hook_) {
             const Labels* courses = labels("COURSE");
             lua_races = event_hook_([courses](std::string_view label) {

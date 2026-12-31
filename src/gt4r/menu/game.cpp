@@ -2,7 +2,6 @@
 #include "gt4r/formats/db/event_paints.h"
 #include "gt4r/menu/race_natives.h"
 
-#include "base/log.h"
 #include "gt4r/sim/equipment.h"
 
 #include <bit>
@@ -10,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
-#include <iterator>
 #include <sstream>
 
 namespace gt4r::menu {
@@ -412,6 +410,23 @@ void GarageEntry::refresh_livery() {
         for (int i = 0; i < 3; ++i) record->sheet(i)[0x18] = u8(paint);
 }
 
+bool GameState::exchange_car(int slot, std::string_view expected, GarageEntry replacement, s64 price) {
+    if (slot < 0 || slot != riding_car || size_t(slot) >= garage.size() || price < 0 || money < price ||
+        replacement.car.empty() || !replacement.record) return false;
+    auto& current = garage[size_t(slot)];
+    if (!current.used || current.car != expected) return false;
+    if (auto paint = db::installed_event_paint(replacement.car, replacement.paint)) {
+        replacement.livery = std::move(paint->id);
+        replacement.finish = paint->finish;
+    }
+    replacement.used = true;
+    replacement.ride_rank = current.ride_rank;
+    current = std::move(replacement);
+    money -= price;
+    need_save = true;
+    return true;
+}
+
 int GameState::add_car(GarageEntry e) {
     if (auto p = db::installed_event_paint(e.car, e.paint)) {
         e.livery = std::move(p->id);
@@ -419,51 +434,13 @@ int GameState::add_car(GarageEntry e) {
     }
     e.used = true;
     for (size_t i = 0; i < garage.size(); ++i)
-        if (!garage[i].used) {
+        if (!garage[i].used && !garage[i].missing()) {
             garage[i] = std::move(e);
             return int(i);
         }
     if (garage.size() >= kGarageSize) return -1;
     garage.push_back(std::move(e));
     return int(garage.size()) - 1;
-}
-
-void GameState::convert_car(int slot, GarageEntry to, bool from_mod) {
-    constexpr size_t kMostKept = 8;
-    if (slot < 0 || size_t(slot) >= garage.size() || !garage[size_t(slot)].used) return;
-    GarageEntry& e = garage[size_t(slot)];
-    if (auto p = db::installed_event_paint(to.car, to.paint)) to.livery = std::move(p->id), to.finish = p->finish;
-    to.used = true, to.ride_rank = e.ride_rank;
-    to.older = from_mod ? std::move(e.older) : std::vector<GarageEntry>();
-    e.older.clear(), e.newer.clear();
-    // (The first is kept whatever the others: mods' cars turned into one another over and over.)
-    if (to.older.size() >= kMostKept) to.older.erase(to.older.begin() + 1);
-    to.older.push_back(std::move(e));
-    garage[size_t(slot)] = std::move(to);
-}
-
-void GameState::settle_conversions() {
-    for (size_t slot = 0; slot < garage.size(); ++slot) {
-        if ((garage[slot].older.empty() && garage[slot].newer.empty()) || !garage[slot].held()) continue;
-        std::vector<GarageEntry> cars = std::move(garage[slot].older), newer = std::move(garage[slot].newer);
-        garage[slot].older.clear(), garage[slot].newer.clear();
-        const size_t now = cars.size();
-        cars.push_back(std::move(garage[slot]));
-        for (GarageEntry& e : newer) cars.push_back(std::move(e));
-        size_t pick = cars.size();
-        while (pick > 0 && cars[pick - 1].missing()) --pick;
-        pick = pick ? pick - 1 : now;
-        GarageEntry shown = std::move(cars[pick]);
-        if (pick != now) {
-            shown.used = true, shown.ride_rank = cars[now].ride_rank;
-            shown.refresh_livery();
-            if (riding_car < 0 && riding_missing == int(slot)) riding_car = int(slot), riding_missing = -1;
-            LOG_INFO("Garage: place %zu shows '%s', the newest of its converted cars there is", slot, shown.car.c_str());
-        }
-        shown.older.assign(std::make_move_iterator(cars.begin()), std::make_move_iterator(cars.begin() + std::ptrdiff_t(pick)));
-        shown.newer.assign(std::make_move_iterator(cars.begin() + std::ptrdiff_t(pick) + 1), std::make_move_iterator(cars.end()));
-        garage[slot] = std::move(shown);
-    }
 }
 
 void GameState::suspend_series(bool keep) {

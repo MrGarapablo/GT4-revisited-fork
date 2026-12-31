@@ -251,21 +251,17 @@ void recount_dealer_pictures(GameNatives& n) {
 } // namespace
 
 static void garage_without(GameState& s, const std::map<std::string, u64>& gone) {
-    const auto take = [&gone](GarageEntry& e) {
+    for (size_t i = 0; i < s.garage.size(); ++i) {
+        GarageEntry& e = s.garage[i];
         const auto it = gone.find(e.car);
-        if (e.car.empty() || it == gone.end()) return false;
+        if (e.car.empty() || it == gone.end()) continue;
         // (its words as the save writes a car's, kept as a car the database lacks is: save/game_data.cpp)
         e.kept_flags = (e.kept_flags & ~(u64(0x7FFFFFF) | (u64(0x1FFF) << 32))) | u64(e.used) | u64(e.record.has_value()) << 1 | u64(e.saved_paint() & 0x7F) << 2 |
                        u64(e.power & 0x3FFFF) << 9 | u64(e.weight & 0x1FFF) << 32;
         e.kept_day = (e.kept_day & 0xFF000000u) | ((e.day - GameState::kFirstDay) & 0xFFFFFF);
         e.kept_rank = (e.kept_rank & ~u64(0x3FF)) | u64(e.ride_rank & 0x3FF);
         e.missing_code = it->second, e.car.clear(), e.used = false;
-        return true;
-    };
-    for (size_t i = 0; i < s.garage.size(); ++i) {
-        for (GarageEntry& e : s.garage[i].older) take(e);
-        for (GarageEntry& e : s.garage[i].newer) take(e);
-        if (take(s.garage[i]) && s.riding_car == int(i)) s.riding_missing = int(i), s.riding_car = -1;
+        if (s.riding_car == int(i)) s.riding_missing = int(i), s.riding_car = -1;
     }
     for (const auto& [label, code] : gone) s.available_cars.erase(label);
 }
@@ -273,19 +269,15 @@ static void garage_without(GameState& s, const std::map<std::string, u64>& gone)
 static void garage_with(GameState& s, Database& d) {
     const db::Labels* cars = d.db->labels("GENERIC_CAR");
     if (!cars) return;
-    const auto put_back = [cars](GarageEntry& e) {
-        if (!e.missing() || (e.missing_code >> 32) != 0) return false;
+    for (size_t i = 0; i < s.garage.size(); ++i) {
+        GarageEntry& e = s.garage[i];
+        if (!e.missing() || (e.missing_code >> 32) != 0) continue;
         const std::string* label = cars->label(u32(e.missing_code));
-        if (!label) return false;
+        if (!label) continue;
         e.car = *label, e.missing_code = ~u64(0);
         e.used = e.kept_flags & 1, e.paint = int((e.kept_flags >> 2) & 0x7F), e.power = u32((e.kept_flags >> 9) & 0x3FFFF), e.weight = u32((e.kept_flags >> 32) & 0x1FFF);
         e.day = GameState::kFirstDay + (e.kept_day & 0xFFFFFF), e.ride_rank = int(e.kept_rank & 0x3FF);
-        return true;
-    };
-    for (size_t i = 0; i < s.garage.size(); ++i) {
-        for (GarageEntry& e : s.garage[i].older) put_back(e);
-        for (GarageEntry& e : s.garage[i].newer) put_back(e);
-        if (put_back(s.garage[i]) && s.riding_car < 0 && s.riding_missing == int(i)) s.riding_car = int(i), s.riding_missing = -1;
+        if (s.riding_car < 0 && s.riding_missing == int(i)) s.riding_car = int(i), s.riding_missing = -1;
     }
 }
 
@@ -341,7 +333,6 @@ std::vector<std::string> refresh_mod_cars(Runtime& rt) {
     recount_dealer_pictures(*n); // (before the makers new since, which are counted as they are added)
     std::vector<std::string> added = d.db->add_mod_cars();
     if (!added.empty()) garage_with(rt.game(), d);
-    rt.game().settle_conversions();
     for (GarageEntry& e : rt.game().garage) e.refresh_livery();
     if (added.empty()) return added;
     use_mod_makers(d); // (a mod's makers installed since)

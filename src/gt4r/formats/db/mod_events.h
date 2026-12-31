@@ -17,7 +17,7 @@
 
 #include "gt4r/formats/db/event_paints.h"
 #include "gt4r/formats/db/specdb.h"
-#include "overlay/overlay.h"
+#include "gt4r/mods/lua.h"
 
 #include <functional>
 #include <map>
@@ -96,7 +96,7 @@ public:
     // ENEMY_CARS rows. `extra_races`: what the Lua mods add after the disc's events' own races, each a copy of the event's
     // first on another course.
     static ModEvents build(SpecDb& db, std::string_view list,
-                           const std::vector<gt3r::overlay::EventRaceAddition>& extra_races = {});
+                           const std::vector<gt4r::mods::EventRaceAddition>& extra_races = {});
 
     const std::vector<ModEventSeries>& series() const { return series_; }
     const std::vector<ModEventStatus>& statuses() const { return statuses_; }
