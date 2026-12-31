@@ -8,7 +8,6 @@
 
 #include "base/config.h"
 #include "base/file.h"
-#include "base/log.h"
 #include "formats/png_reader.h"
 #include "formats/png_writer.h"
 #include "game/data/mod_events.h"
@@ -198,8 +197,7 @@ ModEventHall mod_event_hall(const std::string& league) {
     return ModEventHall::Beginner;
 }
 
-ModEvents ModEvents::build(SpecDb& db, std::string_view list,
-                           const std::vector<gt4r::mods::EventRaceAddition>& extra_races) {
+ModEvents ModEvents::build(SpecDb& db, std::string_view list) {
     ModEvents out;
     std::map<std::string, std::string> codes, title_names; // series and levelled title names -> the file that has them
     const Labels* races = db.labels("RACE");
@@ -646,64 +644,7 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list,
         out.series_.push_back(std::move(s));
         out.statuses_.push_back(std::move(st));
     }
-    for (const gt4r::mods::EventRaceAddition& a : extra_races) {
-        auto skip = [&a](const char* why) {
-            LOG_WARN("Added race %s of %s (%s): %s", a.id.c_str(), a.series.c_str(), a.mod.c_str(), why);
-        };
-        const std::optional<u32> base = races->id(a.series + "_0001"), course = courses->id(a.course);
-        const ByteSpan from = base ? race_table->row(*base) : ByteSpan();
-        if (from.size() < 0x44) {
-            skip("no such event of single races");
-            continue;
-        }
-        if (!course) {
-            skip("no such course");
-            continue;
-        }
-        // The next race of the event (the scripts count its races up to 98, extractSubRaceCode).
-        std::string code;
-        for (int n = 1; n <= 98 && code.empty(); ++n) {
-            char number[8];
-            std::snprintf(number, sizeof number, "_00%02d", n);
-            if (const std::string c = a.series + number; !races->id(c) && !out.added_.count(c)) code = c;
-        }
-        if (code.empty()) {
-            skip("the event is full");
-            continue;
-        }
-        Bytes row(from.begin(), from.end());
-        put32(row, 0, *course);
-        put32(row, 4, kCourseTable);
-        if (a.laps > 0) row[0x43] = u8(a.laps);
-        // The row's id comes from the race's own name too, as the diary keeps it.
-        const std::string record = added_race_record(a.mod, a.series, a.id);
-        const u32 id = free_id(mod_row_id(record, "RACE", 0), taken, race_table);
-        out.rows_.emplace_back(id, std::move(row));
-        out.labels_.emplace_back(code, id);
-        if (const std::optional<Bytes> pool = db.race_file(*base)) out.pools_[id] = *pool;
-        LOG_INFO("Added race %s of %s (%s): %s at %s", a.id.c_str(), a.series.c_str(), a.mod.c_str(), code.c_str(), a.course.c_str());
-        out.added_.emplace(std::move(code), record);
-    }
     return out;
-}
-
-std::string added_race_record(std::string_view mod, std::string_view series, std::string_view id) {
-    std::string out(kAddedRaceRecord);
-    for (const char c : mod) { // (a folder's name: the records' file separates its fields with spaces)
-        const u8 b = u8(c);
-        if (b > ' ' && b < 0x7F && c != '%' && c != '/') out += c;
-        else {
-            char hex[4];
-            std::snprintf(hex, sizeof hex, "%%%02x", b);
-            out += hex;
-        }
-    }
-    return out.append("/").append(series).append("/").append(id);
-}
-
-const std::string* ModEvents::added_record(const std::string& race) const {
-    const auto it = added_.find(race);
-    return it == added_.end() ? nullptr : &it->second;
 }
 
 void ModEvents::extend(const std::string& table, Table& t) const {

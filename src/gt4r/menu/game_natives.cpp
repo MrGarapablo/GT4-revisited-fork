@@ -1,4 +1,3 @@
-#include "gt4r/mods/lua.h"
 // main::game and the classes of the game's state as the scripts see them: MGame, MOption,
 // MGarage, MCarData, MCourseData, MDatabase, MMemoryCardManager, MSound, MSystem and the
 // smaller ones (MCarGarage: game_car.cpp; the calendar and the records: game_records.cpp;
@@ -186,8 +185,6 @@ db::SpecDb* Database::get(const RuntimeConfig& config) {
         language = wanted = want;
         db = std::make_unique<db::SpecDb>(rt->reader(), [list](const std::string& dir) { return list(!dir.empty() && dir.back() == '/' ? dir : dir + "/"); }, language);
         db->set_campaign(config.campaign);
-        if (config.overlays)
-            db->set_event_hook([host = config.overlays](const auto& has_course) { return host->collect_event_races(has_course); });
         language = db->language();
         db->set_names(names.makers, names.tuners, names.countries); // (a mod car's maker by its name; the mods' makers numbered after them)
         db->set_dealer_lists(dealer_lists_file(rt->region()));
@@ -922,8 +919,13 @@ Value GameNatives::make_game() {
         for (const std::string& name : s->menu_stack) n += name.size() + 1;
         return n;
     };
-    g.method("menuPush", [s, stack_bytes](Vm&, const Value&, Args a) {
+    g.method("menuPush", [s, r, stack_bytes](Vm&, const Value&, Args a) {
         const std::string name = a.empty() ? std::string() : a[0].to_string();
+        // Spec II's Event Halls shortcut calls the map button from inside another hall.
+        // Once the button accepts the jump, replace the old route to the map. Appending
+        // both routes fills the fixed stack and can leave a partial destination.
+        if (name == "TopRoot" && r->current_page() && r->current_page()->name == "EventHallPopup")
+            s->menu_stack.clear();
         if (stack_bytes() + name.size() < 0xFF) s->menu_stack.push_back(name);
         return Value{};
     });

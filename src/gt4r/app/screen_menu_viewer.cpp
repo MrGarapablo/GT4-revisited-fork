@@ -64,17 +64,11 @@ namespace {
 
 // Resume paths from Home and the title both need the card the checkpoint verified. Initialize
 // autosave at load time so the first result after a cold start is recognized as a change.
-bool resume_career(menu::Runtime& rt, const race::suspend::Checkpoint& cp, std::string& err) {
-    const sim::suspend::LaunchShell& launch = cp.launch;
+bool resume_career(menu::Runtime& rt, const sim::suspend::LaunchShell& launch, std::string& err) {
     const auto handle = menu::active_save_handle(rt, launch.save_card_id);
     const auto natives = menu::natives_of(rt);
     if (!handle || !handle->save || !natives || handle->save->exists() != 0) {
         err = race::suspend::failure_message(race::suspend::FailureKind::SaveMissing);
-        return false;
-    }
-    if (!race::suspend::added_race_stands(rt, launch, cp.added_race)) {
-        LOG_WARN("Resume: %s is another race now", launch.race.c_str());
-        err = race::suspend::failure_message(race::suspend::FailureKind::CareerMovedOn);
         return false;
     }
     std::string why;
@@ -489,7 +483,7 @@ private:
                 race::suspend::Checkpoint cp = std::move(*pending_resume_);
                 pending_resume_.reset();
                 std::string err;
-                if (!resume_career(*runtime_, cp, err)) {
+                if (!resume_career(*runtime_, cp.launch, err)) {
                     stop();
                     error_ = err;
                     return;
@@ -602,7 +596,7 @@ private:
                             if (check_suspend_identity(app, cp.identity, &err) &&
                                 race::suspend::valid_launch_context(cp.context, cp.launch, &err)) {
                                 if (cp.launch.career_linked) {
-                                    if (resume_career(*runtime_, cp, err)) {
+                                    if (resume_career(*runtime_, cp.launch, err)) {
                                         pending_start_.reset();
                                         if (!runtime_->finished()) runtime_->finish();
                                         if (audio::AppSound* sound = app.sound()) sound->menu().stop_music(), sound->menu().stop_stream();

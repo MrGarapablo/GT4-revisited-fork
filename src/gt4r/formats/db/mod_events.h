@@ -17,7 +17,6 @@
 
 #include "gt4r/formats/db/event_paints.h"
 #include "gt4r/formats/db/specdb.h"
-#include "gt4r/mods/lua.h"
 
 #include <functional>
 #include <map>
@@ -86,17 +85,11 @@ struct ModRaceRules {
     gt3r::rules::Options behavior;
 };
 
-// An added race's name in GameState::mod_race_units: "added:<mod>/<series>/<the author's id>".
-inline constexpr std::string_view kAddedRaceRecord = "added:";
-std::string added_race_record(std::string_view mod, std::string_view series, std::string_view id);
-
 class ModEvents {
 public:
     // The series of the files the list names ("<mod id>\t<host path>" lines); `db` is read for the base races, courses and
-    // ENEMY_CARS rows. `extra_races`: what the Lua mods add after the disc's events' own races, each a copy of the event's
-    // first on another course.
-    static ModEvents build(SpecDb& db, std::string_view list,
-                           const std::vector<gt4r::mods::EventRaceAddition>& extra_races = {});
+    // ENEMY_CARS rows.
+    static ModEvents build(SpecDb& db, std::string_view list);
 
     const std::vector<ModEventSeries>& series() const { return series_; }
     const std::vector<ModEventStatus>& statuses() const { return statuses_; }
@@ -111,13 +104,8 @@ public:
     // A race code's (a race's or its championship's) series and rules; none for a code not of a mod event.
     const ModEventSeries* series_of(const std::string& code) const;
     const ModRaceRules* rules(const std::string& race) const;
-    // The key an added race's result is kept under (added_race_record); null for any other race. Its code says only where it
-    // stands in the event now, which changes with the mods.
-    const std::string* added_record(const std::string& race) const;
-    bool adds_races() const { return !added_.empty(); }
 
 private:
-    std::map<std::string, std::string> added_; // race code -> its record
     std::vector<ModEventSeries> series_;
     std::vector<ModEventStatus> statuses_;
     std::vector<std::pair<u32, Bytes>> rows_;

@@ -1,7 +1,5 @@
 #include "gt4r/race/suspend_career.h"
 #include "gt4r/campaign/library.h"
-#include "gt4r/formats/db/mod_events.h"
-#include "gt4r/menu/game_internal.h"
 
 #include "base/sha256.h"
 #include "sim/exact/suspend_chunks.h"
@@ -254,13 +252,7 @@ Bytes build_career_delta(const GameState& base, const GameState& live, ByteSpan 
         for (const auto& [key, value] : live.mod_race_units) record(key);
         for (const auto& [key, value] : base.mod_race_units)
             if (!live.mod_race_units.count(key)) record(key);
-    } else {
-        if (!mod_race_code.empty()) record(mod_race_code);
-        for (const auto& [key, value] : live.mod_race_units)
-            if (key.starts_with(db::kAddedRaceRecord)) record(key);
-        for (const auto& [key, value] : base.mod_race_units)
-            if (key.starts_with(db::kAddedRaceRecord) && !live.mod_race_units.count(key)) record(key);
-    }
+    } else if (!mod_race_code.empty()) record(mod_race_code);
     // 8. Championship block + live Series state.
     if (std::memcmp(live_payload.data() + kChampionship, base_payload.data() + kChampionship, kChampionshipBytes) != 0 ||
         !same_series(live.series, base.series) || live.suspended_racecode != base.suspended_racecode ||
@@ -357,19 +349,7 @@ bool load_base_state(save::GameSave& save, GameState& base, std::string* error) 
 std::array<u8, 32> state_hash(const GameState& s, ByteSpan payload, const sim::suspend::LaunchShell& launch) {
     const auto digest = career_sha256(payload, s.money, launch.garage_slot, record_for_slot(s, launch.garage_slot),
                                       launch.race, find_mod_unit(s, launch.race));
-    if (!launch.save_card_id.starts_with("campaign/")) {
-        // (The added races' records with the rest; a career without any keeps the hash it had.)
-        gt3r::Sha256 h;
-        h.update(digest);
-        bool any = false;
-        for (const auto& [key, value] : s.mod_race_units) {
-            if (value == 0xFFF0u || !key.starts_with(db::kAddedRaceRecord)) continue;
-            hash_str(h, key);
-            hash_u32(h, value);
-            any = true;
-        }
-        return any ? h.finish() : digest;
-    }
+    if (!launch.save_card_id.starts_with("campaign/")) return digest;
     gt3r::Sha256 h;
     h.update(digest);
     hash_str(h, launch.save_card_id);
@@ -567,22 +547,6 @@ bool fill_career_capture(sim::suspend::LaunchShell& launch, const menu::RaceRequ
     launch.career_delta = std::move(delta);
     fill_career_launch_fields(launch, live, codes);
     return true;
-}
-
-std::string added_race(menu::Runtime& rt, const std::string& race) {
-    const auto natives = menu::natives_of(rt);
-    if (!natives || !natives->db().db) return {};
-    const std::string* key = natives->db().db->mod_events().added_record(race);
-    return key ? *key : std::string();
-}
-
-bool added_race_stands(menu::Runtime& rt, const sim::suspend::LaunchShell& launch, const std::string& added) {
-    if (added_race(rt, launch.race) != added) return false;
-    if (added.empty()) return true;
-    menu::Database& d = menu::natives_of(rt)->db();
-    const ByteSpan row = d.row("RACE", launch.race);
-    const db::Labels* courses = d.db->labels("COURSE");
-    return courses && row.size() >= 4 && courses->id(launch.course) == get32(row, 0); // (its mod may have moved it to another course)
 }
 
 bool career_unchanged(const sim::suspend::LaunchShell& launch, const save::GameSave& save, std::string* error) {

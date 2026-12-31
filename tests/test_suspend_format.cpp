@@ -10,7 +10,6 @@
 #include "gt4r/race/gadget_bodies.h"
 #include "gt4r/sim/suspend_snapshot.h"
 
-#include <algorithm>
 #include <cstring>
 #include <type_traits>
 
@@ -485,20 +484,6 @@ TEST(suspend_checkpoint_container) {
     CHECK(parsed.resume.run_id == 0x0123456789abcdefull);
     CHECK(parsed.resume.course_display_label == "tsukuba");
     CHECK(parsed.resume.player_car_display_label == "rx7_r_br_01");
-    // An added race's key: a chunk of its own that builds without it ignore, none for any other race.
-    {
-        namespace xs = gt3r::sim::exact::suspend;
-        const auto chunk = [](const Bytes& bytes) {
-            const auto dir = xs::parse_container_directory(bytes, sim::suspend::kGt4Container);
-            const auto it = std::find_if(dir.begin(), dir.end(), [](const auto& e) { return e.type == xs::tag("GADD"); });
-            return it == dir.end() ? -1 : int(it->mandatory);
-        };
-        CHECK(parsed.added_race.empty() && chunk(file) == -1);
-        race::suspend::WriteMetadata added = meta;
-        added.added_race = "added:m/am_sunday/x";
-        const Bytes with = race::suspend::write_checkpoint(s, 1234, record, added, 3, xs::Compression::Zstd);
-        CHECK(race::suspend::parse_checkpoint(with).added_race == added.added_race && chunk(with) == 0);
-    }
 
     // Background zlib-1 + 50 Hz step rate round-trip.
     sim::suspend::RaceSnapshot s50 = s;

@@ -64,7 +64,7 @@ struct Flow {
 
     // `console_card`: with a console's memory card and its dialogs (the original's pages); else saves of their own (menu/no_card.h).
     // `region`: another region's lists than the disc's own (empty: the disc's). `files`: what the menus read (a file layer with
-    // mods); empty: the disc's files. `overlays`: the Lua mods, for the races they add.
+    // mods); empty: the disc's files. `overlays`: host for GT Auto services.
     explicit Flow(Disc& d, const std::string& language = "US", const std::string& data_dir = {}, bool console_card = true, const std::string& new_card = {},
                   const std::string& region = {}, menu::FileReader files = {}, std::shared_ptr<const campaign::Resolved> career = {},
                   gt4r::mods::Host* overlays = nullptr)

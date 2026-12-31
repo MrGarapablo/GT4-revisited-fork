@@ -323,24 +323,15 @@ void SpecDb::prepare_mods() {
         if (l) mods_->extend(name, *l), wheels_->extend(name, *l);
     for (auto& [name, s] : strings_)
         if (s) mods_->extend(name, *s);
-    // The mods' events, worked out on the tables as they stand now (mod cars and courses in), then added to every table read and to come.
+    // The mods' events, worked out on the tables as they stand now (mod cars in), then added to every table read and to come.
     ModEvents ev;
     if (campaign_ && !prologue_) {
         ev = ModEvents::build(*this, {});
         for (const auto& s : ev.statuses())
             if (!s.loaded()) throw FormatError(s.file + " " + s.error);
-    } else if (!prologue_) {
-        std::vector<gt4r::mods::EventRaceAddition> lua_races;
-        if (event_hook_) {
-            const Labels* courses = labels("COURSE");
-            lua_races = event_hook_([courses](std::string_view label) {
-                return courses && courses->id(std::string(label)).has_value();
-            });
-        }
-        const std::optional<Bytes> list = read_("mods/.cars");
-        const std::string_view list_view = list ? std::string_view(reinterpret_cast<const char*>(list->data()), list->size()) : std::string_view{};
-        if (!list_view.empty() || !lua_races.empty()) try {
-                ev = ModEvents::build(*this, list_view, lua_races);
+    } else if (!prologue_)
+        if (const std::optional<Bytes> list = read_("mods/.cars"); list && !list->empty()) try {
+                ev = ModEvents::build(*this, std::string_view(reinterpret_cast<const char*>(list->data()), list->size()));
                 for (const ModEventStatus& s : ev.statuses())
                     if (s.loaded()) LOG_INFO("Mod event %s (%s): loaded", s.series.c_str(), s.mod.c_str());
                     else LOG_WARN("Mod event %s (%s): %s", s.series.c_str(), s.mod.c_str(), s.error.c_str());
@@ -348,7 +339,6 @@ void SpecDb::prepare_mods() {
                 LOG_WARN("Mod events: %s", e.what());
                 ev = ModEvents();
             }
-    }
     events_ = std::make_unique<ModEvents>(std::move(ev));
     for (auto& [name, t] : tables_)
         if (t) events_->extend(name, *t);

@@ -7,7 +7,6 @@
 #include "gt4r/base/types.h"
 #include "gt4r/formats/db/mod_course_menu.h"
 #include "formats/course/course_weather.h"
-#include "gt4r/mods/lua.h"
 
 #include <functional>
 #include <map>
@@ -206,10 +205,6 @@ public:
     // Selected before the first table is read. Other databases keep their usual add-on events.
     void set_campaign(std::shared_ptr<const campaign::Resolved> c) { campaign_ = std::move(c); }
     const std::shared_ptr<const campaign::Resolved>& campaign() const { return campaign_; }
-    using EventHook = std::function<std::vector<gt4r::mods::EventRaceAddition>(const std::function<bool(std::string_view)>&)>;
-    // Races the approved Lua mods add (Host::collect_event_races). Selected before the first table is read, on the main
-    // thread only: the hook runs scripts. Databases read elsewhere have none.
-    void set_event_hook(EventHook hook) { event_hook_ = std::move(hook); }
     // The mods' cars the reader lists now that are not in yet (a mod installed since they were worked out), added to every table
     // read and to come; the labels added. The ones in stay as they are (a removed mod's car stays until the database is made
     // again), and so do the tables, label lists and pools already handed out (rows are added to them).
@@ -252,7 +247,6 @@ private:
     void extend_courses(const std::string& name, Labels& l) const;
     std::unique_ptr<ModEvents> events_;
     std::shared_ptr<const campaign::Resolved> campaign_;
-    EventHook event_hook_;
     void read_mod_makers(bool more);
     std::string dealer_lists_;
     void warn_dealers(); // the mods' cars' dealer warnings (set_dealer_lists)
