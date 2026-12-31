@@ -195,6 +195,25 @@ bool same(const menu::GarageEntry& a, const menu::GarageEntry& b) {
 
 } // namespace
 
+TEST(garage_exchange_validates_before_debit) {
+    menu::GameState game;
+    menu::GarageEntry car;
+    car.car = "original";
+    game.riding_car = game.add_car(car);
+    game.money = 75;
+    car.car = "replacement";
+    CHECK(!game.exchange_car(0, "original", car, 75)); // No car record
+    car.record.emplace();
+    CHECK(!game.exchange_car(0, "original", car, -1));
+    CHECK(!game.exchange_car(0, "original", car, 76));
+    CHECK(!game.exchange_car(1, "original", car, 75));
+    CHECK(!game.exchange_car(0, "stale", car, 75));
+    CHECK(game.money == 75 && game.garage[0].car == "original");
+    CHECK(game.exchange_car(0, "original", car, 75));
+    CHECK(game.money == 0 && game.garage[0].car == "replacement" && game.garage_count() == 1 && game.need_save);
+    CHECK(!game.exchange_car(0, "original", car, 0));
+}
+
 // Both cars, the price and what is lost are always there, whatever the script says.
 TEST(disc_lua_gtauto_question) {
     Disc* disc = gt4_disc();
@@ -207,7 +226,7 @@ TEST(disc_lua_gtauto_question) {
     f->press({menu::Key::Accept});
     f->frames(60);
     const std::string asked = dialog(*f);
-    std::printf("%s\n", asked.c_str());
+    CHECK(asked.find("Permanently") != std::string::npos);
     size_t at = 0;
     for (const std::string& part : {original, std::string(kLongName), std::string("250"), std::string("mileage")}) {
         const size_t found = asked.find(part, at);
@@ -298,9 +317,9 @@ TEST(disc_lua_gtauto_save_fails) {
     const menu::GarageEntry before = driven(*f);
     CHECK(to_gt_auto(*f));
     accept_work(*f);
-    // Simulate an incomplete card in the isolated test directory.
-    std::filesystem::rename(menu::natives_of(*f->rt)->card().folder() + "garage",
-                            menu::natives_of(*f->rt)->card().folder() + "garage.bak");
+    // Keep the live save readable. An unreadable garage triggers recovery to a new card.
+    const auto folder = std::filesystem::path(menu::natives_of(*f->rt)->card().folder());
+    std::filesystem::create_directories(folder / "garage.new" / "blocked");
     play(*f, "", [&] { return scene_car(*f) == nullptr ? false : f->page() == "ConfirmDialog"; });
     CHECK(dialog(*f).find("could not be saved") != std::string::npos);
     CHECK(same(driven(*f), before) && f->rt->game().money == 1'000'000);
