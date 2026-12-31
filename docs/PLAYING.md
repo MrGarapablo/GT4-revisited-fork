@@ -578,7 +578,7 @@ An option with a `shader` binding can feed both Lua and the shader.
 See [Shift Gauge](../engine/gt3r/examples/mods/shift_gauge) and the
 [Lua overlay guide](../engine/gt3r/docs/OVERLAYS.md).
 
-An approved script can also [add races](../engine/gt3r/docs/OVERLAYS.md#added-races-gt4-experimental)
+An approved script can also [add races](LUA_MENU.md#added-races-gt4-experimental)
 to the game's own events, offline and outside custom campaigns. They pay their prize money and
 keep their results, and count for nothing else: completion, unlocks and each event's prize car
 ask for the event's own races alone.
