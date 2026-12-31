@@ -4,7 +4,10 @@
 #include "menu_run_flow.h"
 
 #include "base/config.h"
+#include "gt4r/campaign/authoring.h"
+#include "gt4r/campaign/library.h"
 #include "gt4r/formats/db/mod_cars.h"
+#include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/faces_car.h"
 #include "gt4r/menu/game_internal.h"
 #include "gt4r/menu/mod_gtauto.h"
@@ -27,6 +30,7 @@ struct Shop {
     gt3r::IniDocument config;
     gt3r::Vfs fs{nullptr};
     gt4r::mods::Host host;
+    std::shared_ptr<const campaign::Resolved> career;
     std::shared_ptr<std::string> cars = std::make_shared<std::string>();
     std::string list;
 
@@ -68,7 +72,7 @@ struct Shop {
                                           const gt3r::Volume::Entry* e = d->volume().find(path);
                                           return e ? std::optional<Bytes>(d->volume().read(*e)) : std::nullopt;
                                       },
-                                      nullptr, &host);
+                                      career, &host);
     }
 };
 
@@ -208,10 +212,75 @@ TEST(garage_exchange_validates_before_debit) {
     CHECK(!game.exchange_car(0, "original", car, 76));
     CHECK(!game.exchange_car(1, "original", car, 75));
     CHECK(!game.exchange_car(0, "stale", car, 75));
+    game.series.label = "cup";
+    CHECK(!game.exchange_car(0, "original", car, 75));
+    game.suspend_series(true);
+    CHECK(!game.exchange_car(0, "original", car, 75));
+    game.suspend_series(false);
     CHECK(game.money == 75 && game.garage[0].car == "original");
     CHECK(game.exchange_car(0, "original", car, 75));
     CHECK(game.money == 0 && game.garage[0].car == "replacement" && game.garage_count() == 1 && game.need_save);
     CHECK(!game.exchange_car(0, "original", car, 0));
+}
+
+TEST(garage_reserved_slots_count_toward_capacity) {
+    menu::GameState game;
+    game.garage.resize(menu::GameState::kGarageSize);
+    for (auto& slot : game.garage) slot.used = true;
+    auto& missing = game.garage.front();
+    missing.used = false;
+    missing.missing_code = 123;
+    CHECK(game.garage_count() == int(menu::GameState::kGarageSize) - 1);
+    CHECK(game.garage_full() && game.add_car({}) == -1);
+    game.garage[1] = {};
+    CHECK(!game.garage_full() && game.add_car({}) == 1);
+    CHECK(missing.missing() && game.garage_full());
+}
+
+TEST(disc_lua_gtauto_championship) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    Shop shop("championship");
+    auto f = with_a_used_car(shop, *disc);
+    auto& game = f->rt->game();
+    game.series.label = "jp_mazda_roadster_0500";
+    game.series.races_run = 1;
+    game.suspend_series(true);
+    CHECK(!to_gt_auto(*f));
+    CHECK(f->page() == "GTAutoRoot" && game.suspended);
+    f->press({menu::Key::Cancel});
+    game.suspend_series(false);
+    CHECK(to_gt_auto(*f));
+}
+
+TEST(disc_lua_gtauto_campaign) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    Shop shop("campaign");
+    const campaign::Libraries saves(shop.data.string(), disc->info());
+    shop.data = saves.folder("");
+    with_a_used_car(shop, *disc);
+    const auto catalog = campaign::Catalog::read(*disc);
+    std::string error;
+    const auto manifest = campaign::create((shop.root / "mods").string(), "cup", "Cup", *catalog, campaign::Template::Disc, nullptr, error);
+    CHECK(manifest);
+    if (!manifest) return;
+    gt3r::Vfs vfs(&disc->volume());
+    vfs.scan_mods((shop.root / "mods").string(), nullptr);
+    db::SpecDb db([&](const auto& path) { return vfs.read(path); }, [&](const auto& dir) { return vfs.list_dir(dir); });
+    shop.career = campaign::resolve(*manifest, catalog, vfs.mods(), db);
+    CHECK(shop.career->playable());
+    shop.data = saves.folder(manifest->id);
+    {
+        auto f = with_a_used_car(shop, *disc);
+        convert(*f, "ga_race");
+    }
+    const auto saved = started_again(shop, *disc);
+    CHECK(saved->rt->game().riding_car == 0 && driven(*saved).car == "ga_race" && saved->rt->game().money == 750'000);
+    shop.career.reset();
+    shop.data = saves.folder("");
+    const auto untouched = started_again(shop, *disc);
+    CHECK(untouched->rt->game().riding_car == 0 && driven(*untouched).car == "civic_sir2_92" && untouched->rt->game().money == 1'000'000);
 }
 
 // Multiple scripts may use the same item id. Every entry must still reach its owner.
@@ -384,11 +453,25 @@ TEST(disc_lua_gtauto_missing_replacement) {
         while (f->rt->game().add_car(other) >= 0) {}
         convert(*f, "ga_race");
         CHECK(f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
+        using enum menu::Key;
+        f->press({Cancel});
+        CHECK(f->page() == "TopRoot");
         // With the game running.
         shop.cars->clear();
         menu::refresh_mod_cars(*f->rt);
         CHECK(f->rt->game().riding_car == -1 && f->rt->game().garage[0].missing());
         CHECK(f->rt->game().add_car(other) == -1);
+        // The dealer must refuse the sale before offering to charge for an undeliverable car.
+        f->map_focus("DealerItaly");
+        f->press({Accept});
+        CHECK(f->page() == "NationRoot" && f->focus() == "alfaromeo");
+        f->press({Accept});
+        CHECK(f->page() == "DealerRoot" && f->focus() == "New");
+        f->press({Accept, Accept, Accept, Accept});
+        CHECK(f->page() == "ConfirmDialog" && f->focus() == "OK");
+        f->press({Accept});
+        CHECK(f->page() == "BuyCarRoot" && f->rt->game().money == 750'000);
+        f->press({Cancel, Cancel, Cancel});
         *shop.cars = shop.list;
         menu::refresh_mod_cars(*f->rt);
         CHECK(driven(*f).car == "ga_race" && f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
@@ -404,6 +487,7 @@ TEST(disc_lua_gtauto_missing_replacement) {
     *shop.cars = shop.list;
     const auto f = started_again(shop, *disc);
     CHECK(driven(*f).car == "ga_race" && driven(*f).record && driven(*f).record->odometer() == 5'000);
+    CHECK(f->rt->game().money == 750'000);
     CHECK(f->rt->game().garage_count() == int(menu::GameState::kGarageSize));
 }
 

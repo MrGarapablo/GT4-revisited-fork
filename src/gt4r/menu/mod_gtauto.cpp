@@ -22,10 +22,10 @@ using script::Value;
 
 namespace {
 
-// Gran Turismo mode offline, with the disc's own career (a campaign sets its own rules).
+// Both careers use their own garage. A championship keeps its entry car between rounds.
 gt4r::mods::Host* active_host(Runtime& rt) {
     gt4r::mods::Host* host = rt.config().overlays;
-    return host && !rt.config().campaign && rt.project_name() == "gtmode" && host->gtauto_active() ? host : nullptr;
+    return host && rt.project_name() == "gtmode" && !rt.game().championship_in_progress() && host->gtauto_active() ? host : nullptr;
 }
 
 // The game's own words, in the languages of the European disc; any other language has the English.

@@ -4,8 +4,9 @@ See the [overlay API](../engine/gt3r/docs/OVERLAYS.md) for installation, permiss
 
 ## GT Auto options (GT4, experimental)
 
-Use API 2, `type = hud` and `gtauto = on` in `[extension]`. Define both functions below. They run offline in Gran Turismo
-mode, outside custom campaigns, and only for GT Auto's own page. The HUD callback is optional.
+Use API 2, `type = hud` and `gtauto = on` in `[extension]`. Define both functions below. They run only on GT Auto's
+page in offline Gran Turismo mode, including custom campaigns. Each swap uses the current career's garage and credits.
+GT Auto hides these services while a championship is in progress, including between rounds. The HUD callback is optional.
 
 `on_gtauto_items()` returns a list of up to eight buttons. GT Auto shows one or two services directly on the page.
 With three or more across all approved mods, **Additional Services** opens a scrolling list. Each row
