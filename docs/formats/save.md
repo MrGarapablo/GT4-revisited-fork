@@ -600,6 +600,14 @@ diary entry. The `.modevents` file next to the card folder, or the campaign comp
 game data. The loader checks the garage key, serial and slot details before looking up the ID in the current
 paint list. An unavailable ID survives a save so the car can wear the livery again.
 
+The cars behind one converted in GT Auto (`GarageEntry::older`, `newer`) are in `<save>.modgarage`, a text file next to the card
+folder that earlier builds leave alone: `GT4R converted cars`, `key <garage key>`, then two garages, each after a line
+`game <CRC-32 of its game data file>`, the one last written first and the one it replaced. It is written before the garage
+and the game data, so a save cut short still finds the rows of the game on the card. With neither CRC (an earlier build saved
+the game since) the first is used. `place <slot> <car code> <day>` names the car standing there, and its lines are ignored when the
+garage has another one; `older` and `newer` lines follow: `<car code> <flags> <day word> <odometer> "<livery>" <record>`, the
+garage list's words and the car record in hexadecimal (`-`: none). Campaigns have no conversions.
+
 ### The car record (0x4B8; CarGarage 0x43DC20)
 
 | Off | |

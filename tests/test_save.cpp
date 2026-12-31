@@ -728,6 +728,97 @@ TEST(save_card_garage_livery) {
     std::filesystem::remove_all(dir);
 }
 
+// A car converted in GT Auto: its original stays beside the save and comes back while the new car's mod is missing, never both.
+TEST(save_card_converted_cars) {
+    const std::string dir = (std::filesystem::temp_directory_path() / "gt4r-save-test-converted").string();
+    std::filesystem::remove_all(dir);
+    const save::Codes codes = made_up_codes();
+    save::Codes without = codes; // the mod of car77 off
+    without.label = [&codes](u64 code) { return code == 77 ? std::string() : codes.label(code); };
+    const std::string base = dir + "/BASCUS-97328GAMEDATA", file = base + ".modgarage";
+    menu::GameState s = a_game();
+    s.suspended = 0, s.suspended_racecode.clear(), s.series = {};
+    save::GameSave card(dir, codes);
+    CHECK(card.save_new(s, "Game Data") == save::Result::Ok && !std::filesystem::exists(file)); // (nothing converted: no file)
+    std::filesystem::copy(base, dir + "/before", std::filesystem::copy_options::recursive);
+    const menu::GarageEntry original = s.garage[0];
+    const auto is_original = [&](const menu::GarageEntry& e) {
+        return e.used && e.car == "car12" && e.paint == 3 && e.power == original.power && e.weight == original.weight && e.day == original.day &&
+               e.odometer == 15'000 && e.record && e.record->bytes == original.record->bytes;
+    };
+    menu::GarageEntry to;
+    to.car = "car77", to.day = s.today + 1, to.record.emplace(), to.record->set_odometer(9);
+    s.convert_car(0, to, false);
+    CHECK(s.garage_count() == 1 && s.riding_car == 0 && s.garage[0].car == "car77" && s.garage[0].older.size() == 1);
+    CHECK(card.save(s) == save::Result::Ok && std::filesystem::exists(file));
+    const auto load = [&](const save::Codes& c) {
+        menu::GameState g;
+        CHECK(save::GameSave(dir, c).load(g) == save::Result::Ok);
+        return g;
+    };
+    menu::GameState g = load(codes);
+    CHECK(g.garage[0].car == "car77" && g.garage[0].older.size() == 1 && is_original(g.garage[0].older[0]));
+    g = load(without);
+    CHECK(g.riding_car == 0 && g.garage_count() == 1 && is_original(g.garage[0]) && g.garage[0].newer.size() == 1);
+    // Driven and saved meanwhile, then the mod back: the new car, and the original as it was left.
+    g.garage[0].record->set_odometer(200'000);
+    CHECK(save::GameSave(dir, without).save(g) == save::Result::Ok);
+    g = load(codes);
+    CHECK(g.riding_car == 0 && g.garage_count() == 1 && g.garage[0].car == "car77" && g.garage[0].record && g.garage[0].record->odometer() == 9);
+    CHECK(g.garage[0].older.size() == 1 && g.garage[0].older[0].record->odometer() == 200'000);
+    // An earlier build saves the game and leaves the file: still found by the car in its place.
+    const auto kept = [&](const char* to_file) { std::filesystem::copy_file(file, dir + to_file, std::filesystem::copy_options::overwrite_existing); };
+    const auto put = [&](const char* from) { std::filesystem::copy_file(dir + from, file, std::filesystem::copy_options::overwrite_existing); };
+    save::GameSave again(dir, codes);
+    CHECK(again.load(g) == save::Result::Ok && again.save(g) == save::Result::Ok);
+    kept("/kept");
+    CHECK(again.save(g) == save::Result::Ok && again.save(g) == save::Result::Ok);
+    put("/kept");
+    CHECK(load(without).garage[0].car == "car12");
+    // A save cut short after this file: the game still on the card finds its own rows, so the unpaid car is not there.
+    std::filesystem::remove_all(base), std::filesystem::remove(file);
+    std::filesystem::copy(dir + "/before", base, std::filesystem::copy_options::recursive);
+    save::GameSave cut(dir, codes);
+    CHECK(cut.load(g) == save::Result::Ok);
+    g.convert_car(0, to, false);
+    CHECK(cut.save(g) == save::Result::Ok && std::filesystem::exists(file) && load(codes).garage[0].car == "car77");
+    std::filesystem::remove_all(base);
+    std::filesystem::copy(dir + "/before", base, std::filesystem::copy_options::recursive);
+    g = load(codes);
+    CHECK(is_original(g.garage[0]) && g.garage[0].older.empty() && g.garage[0].newer.empty());
+    // Sold or replaced: nothing behind it. The copied save folder alone: the new car missing, as any other mod's.
+    CHECK(card.save_new(s, "Game Data") == save::Result::Ok);
+    std::filesystem::rename(file, dir + "/away");
+    g = load(without);
+    CHECK(g.garage_count() == 0 && g.garage[0].missing());
+    std::filesystem::rename(dir + "/away", file);
+    save::GameSave seller(dir, codes);
+    CHECK(seller.load(g) == save::Result::Ok);
+    g.garage[0].used = false, g.riding_car = -1;
+    CHECK(seller.save(g) == save::Result::Ok);
+    g = load(without);
+    CHECK(g.garage_count() == 0 && g.garage[0].newer.empty());
+    CHECK(seller.remove() == save::Result::Ok && !std::filesystem::exists(file));
+    std::filesystem::remove_all(dir);
+}
+
+// Mods' cars converted over and over: the first original always stays, the list does not grow for ever.
+TEST(garage_conversions_chain) {
+    menu::GameState s = a_game();
+    const auto to = [&s](int n, bool from_mod) {
+        menu::GarageEntry e;
+        e.car = "car" + std::to_string(n), e.day = s.today;
+        s.convert_car(0, e, from_mod);
+    };
+    to(100, false);
+    for (int n = 101; n < 130; ++n) to(n, true);
+    CHECK(s.garage[0].car == "car129" && s.garage[0].older.size() == 8 && s.garage[0].older[0].car == "car12" && s.garage[0].older[7].car == "car128");
+    for (const auto& e : s.garage[0].older) CHECK(e.older.empty() && e.newer.empty());
+    // A disc's car never goes missing: nothing before it is needed.
+    to(5, true), to(6, false);
+    CHECK(s.garage[0].older.size() == 1 && s.garage[0].older[0].car == "car5");
+}
+
 // A championship with more than six entrants: the stock game data keeps the first six; the sidecar keeps
 // the rest (code, paint, points) and they come back on load. A mismatched label is ignored.
 TEST(save_card_keeps_championship_entrants_past_six) {

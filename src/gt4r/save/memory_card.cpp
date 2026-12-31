@@ -250,6 +250,118 @@ void GameSave::read_mod_courses(GameState& s) const {
     }
 }
 
+namespace {
+constexpr const char* kConvertedCars = "GT4R converted cars";
+
+// The rows under a game data file's CRC. No row of that game (an earlier build saved it since): the newest.
+std::string converted_rows(const std::string& text, u32 garage_key, u32 game) {
+    std::istringstream in(text);
+    std::string line, newest, rows;
+    char key[32], mark[32];
+    std::snprintf(key, sizeof key, "key %08X", garage_key);
+    std::snprintf(mark, sizeof mark, "game %08X", game);
+    if (!std::getline(in, line) || line != kConvertedCars || !std::getline(in, line) || line != key) return {};
+    int section = 0;
+    bool here = false, found = false;
+    while (std::getline(in, line)) {
+        if (line.starts_with("game ")) {
+            ++section, here = line == mark, found = found || here;
+            continue;
+        }
+        if (section == 1) newest += line + '\n';
+        if (here) rows += line + '\n';
+    }
+    return found ? rows : newest;
+}
+
+void put_converted(std::ostream& out, const char* where, const menu::GarageEntry& e, const Codes& codes) {
+    u64 flags = e.kept_flags;
+    u32 day = e.kept_day;
+    if (!e.missing()) {
+        flags = 1 | u64(e.record.has_value()) << 1 | u64(e.saved_paint() & 0x7F) << 2 | u64(e.power & 0x3FFFF) << 9 | u64(e.weight & 0x1FFF) << 32;
+        day = (e.kept_day & 0xFF000000u) | ((e.day - GameState::kFirstDay) & 0xFFFFFF);
+    }
+    const std::string livery = e.livery.find_first_of("\r\n") == std::string::npos ? e.livery : std::string();
+    out << where << ' ' << garage_code(e, codes) << ' ' << flags << ' ' << day << ' ' << e.odometer << ' ' << std::quoted(livery) << ' ';
+    if (!e.record) out << '-';
+    else {
+        char hex[4];
+        for (const u8 b : e.saved_record().bytes) std::snprintf(hex, sizeof hex, "%02X", b), out << hex;
+    }
+    out << '\n';
+}
+
+std::optional<menu::GarageEntry> read_converted(std::istream& in, const Codes& codes) {
+    u64 code = 0, flags = 0;
+    u32 day = 0;
+    std::string record;
+    menu::GarageEntry e;
+    if (!(in >> code >> flags >> day >> e.odometer >> std::quoted(e.livery) >> record)) return std::nullopt;
+    if (record != "-") {
+        if (record.size() != CarRecord::kSize * 2 || record.find_first_not_of("0123456789ABCDEF") != std::string::npos) return std::nullopt;
+        e.record.emplace();
+        for (size_t i = 0; i < CarRecord::kSize; ++i) e.record->bytes[i] = u8(std::strtoul(record.substr(2 * i, 2).c_str(), nullptr, 16));
+    }
+    e.kept_flags = flags | 1, e.kept_day = day, e.kept_rank = 0x3FF;
+    e.day = GameState::kFirstDay + (day & 0xFFFFFF);
+    e.paint = e.finish = int((flags >> 2) & 0x7F), e.power = u32((flags >> 9) & 0x3FFFF), e.weight = u32((flags >> 32) & 0x1FFF);
+    e.car = codes.label(code);
+    e.used = !e.car.empty();
+    if (!e.used) e.missing_code = code;
+    return e;
+}
+} // namespace
+
+std::string GameSave::converted_cars_file() const { return card_.empty() ? std::string() : (fs::path(card_) / (name_ + ".modgarage")).string(); }
+
+bool GameSave::write_converted_cars(const GameState& s, ByteSpan game) const {
+    std::ostringstream rows;
+    for (size_t i = 0; i < s.garage.size(); ++i) {
+        const menu::GarageEntry& e = s.garage[i];
+        if (!e.held() || (e.older.empty() && e.newer.empty())) continue;
+        rows << "place " << i << ' ' << garage_code(e, codes_) << ' ' << e.day << '\n';
+        for (const auto& o : e.older) put_converted(rows, "older", o, codes_);
+        for (const auto& o : e.newer) put_converted(rows, "newer", o, codes_);
+    }
+    const std::string path = converted_cars_file();
+    std::string before;
+    u32 mark = 0;
+    if (const auto old = read(name_)) mark = crc32(*old), before = converted_rows(host::read_text(path).value_or(""), s.garage_key, mark);
+    if (rows.str().empty() && before.empty()) return host::remove_all(path), true;
+    char line[32];
+    std::ostringstream out;
+    std::snprintf(line, sizeof line, "key %08X\n", s.garage_key);
+    out << kConvertedCars << '\n' << line;
+    std::snprintf(line, sizeof line, "game %08X\n", crc32(game));
+    out << line << rows.str();
+    std::snprintf(line, sizeof line, "game %08X\n", mark);
+    out << line << before;
+    const std::string text = out.str();
+    return host::write_safely(path, ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size()));
+}
+
+void GameSave::read_converted_cars(GameState& s, ByteSpan game) const {
+    if (codes_.campaign) return;
+    std::istringstream in(converted_rows(host::read_text(converted_cars_file()).value_or(""), s.garage_key, crc32(game)));
+    menu::GarageEntry* place = nullptr;
+    for (std::string line, what; std::getline(in, line);) {
+        std::istringstream row(line);
+        row >> what;
+        if (what == "place") {
+            // (Of the car standing there and no other: one sold or replaced since has nothing behind it.)
+            size_t i = 0;
+            u64 code = 0;
+            u32 day = 0;
+            place = nullptr;
+            if (row >> i >> code >> day && i < s.garage.size() && s.garage[i].held() && garage_code(s.garage[i], codes_) == code && s.garage[i].day == day)
+                place = &s.garage[i];
+        } else if (place && (what == "older" || what == "newer")) {
+            if (auto e = read_converted(row, codes_)) (what == "older" ? place->older : place->newer).push_back(std::move(*e));
+        }
+    }
+    s.settle_conversions();
+}
+
 std::optional<Bytes> GameSave::read(const std::string& file) const {
     if (folder_.empty()) return std::nullopt;
     return host::read(folder_ + file);
@@ -421,7 +533,7 @@ Result GameSave::save_files(GameState& s, Bytes garage) {
                                      s.garage_key, serial, bool(s.suspended)};
         if (!host::make_dirs(folder_) || !write_campaign(folder_ + name_, identity, game, garage, records)) return Result::DeviceError;
     } else {
-        if (!write("garage", garage) || !write(name_, game)) return Result::DeviceError;
+        if (!write_converted_cars(s, game) || !write("garage", garage) || !write(name_, game)) return Result::DeviceError;
         if (records.empty()) host::remove_all(mod_records_file());
         else records_written = host::write_safely(mod_records_file(), ByteSpan(reinterpret_cast<const u8*>(records.data()), records.size()));
     }
@@ -454,6 +566,7 @@ Result GameSave::load_instance(GameState& into) const {
     if (!file_payload || !read_release(*file_payload, into, codes_, layout_)) return Result::InvalidFile;
     restore_records(into, {}, {});
     read_mod_courses(into);
+    read_converted_cars(into, *file);
     return Result::Ok;
 }
 
@@ -517,6 +630,7 @@ Result GameSave::load_game(GameState& s, Load what) {
         // ❓ A slot that does not decode: the car as its entry describes it.
         e.kept_flags &= ~u64(2);
     }
+    read_converted_cars(loaded, *file);
     // Options and what the menus keep that a saved game does not hold stay as they were.
     for (const auto& [name, value] : s.options)
         if (!loaded.options.count(name)) loaded.options[name] = value;
@@ -560,6 +674,7 @@ Result GameSave::remove() {
     if (!host::remove_all(folder_)) return Result::DeviceError;
     host::remove_all(mod_records_file());
     host::remove_all(mod_courses_file());
+    host::remove_all(converted_cars_file());
     return Result::Ok;
 }
 

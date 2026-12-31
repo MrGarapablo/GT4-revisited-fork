@@ -89,6 +89,12 @@ private:
     std::string mod_courses_file() const;
     void write_mod_courses(const menu::GameState& s) const;
     void read_mod_courses(menu::GameState& s) const;
+    // The cars converted in GT Auto (GarageEntry::older, newer) as text: "<folder>.modgarage", a file of its own because earlier
+    // builds would drop lines they do not know from the others. It is written before the game and holds two garages, each under
+    // its game data file's CRC: the one being written and the one on the card, so a save cut short still finds its own.
+    std::string converted_cars_file() const;
+    bool write_converted_cars(const menu::GameState& s, ByteSpan game) const;
+    void read_converted_cars(menu::GameState& s, ByteSpan game) const;
     bool restore_records(menu::GameState& s, ByteSpan game, ByteSpan garage) const;
     Result save_files(menu::GameState& s, Bytes garage);
     std::string icon_path() const; // the disc's icon for the save

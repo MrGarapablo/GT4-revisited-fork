@@ -583,6 +583,29 @@ to the game's own events, offline and outside custom campaigns. They pay their p
 keep their results, and count for nothing else: completion, unlocks and each event's prize car
 ask for the event's own races alone.
 
+#### Cars converted in GT Auto
+
+An approved script can also [offer a conversion in GT Auto](../engine/gt3r/docs/OVERLAYS.md#gt-auto-options-gt4-experimental):
+your current car replaced by another, for credits. The game asks first and shows both cars and the price. The
+original's parts, settings and mileage are not kept. The credits, the car and the save change together, once the new car
+is on the screen. If it does not appear, or the save fails, nothing is charged or changed.
+
+The original is kept behind the new car, with its parts, settings, mileage, oil and paint:
+
+- If the new car's mod is removed or turned off, the original takes its place in the garage, as you handed it over. It uses
+  the same place, so a full garage is fine. If you were driving the new car, you now drive the original. The credits are not
+  returned.
+- If the mod comes back, so does the new car, as you left it, and the original is put away again as it is then. You never have
+  both.
+- Selling the car in that place, or converting it again while the new car is missing, gives up the others behind it.
+- A mod's car converted again keeps the ones before it: remove one mod and you get the newest car that is still installed. The
+  game keeps the first original and the last seven.
+- There is no way to undo a conversion while the new car's mod is installed.
+
+Kept cars are in `<save>.modgarage`, beside the save folder. Copy it with the folder when you move a save. Without it, or in an
+earlier version of the game, the new car is missing until its mod is installed, like any other mod car, and the rest of the save
+works as usual. A `.modgarage` file from another game, or one that does not match the car in that place, is ignored.
+
 ### GameBanana mods
 
 Open **Settings → Mods → Browse Mods** to load the
