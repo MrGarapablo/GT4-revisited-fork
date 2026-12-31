@@ -2,6 +2,8 @@
 
 #include "overlay/overlay.h"
 
+#include <functional>
+
 namespace gt4r::mods {
 using gt3r::s64;
 
