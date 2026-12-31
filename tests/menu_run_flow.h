@@ -67,7 +67,7 @@ struct Flow {
     // mods); empty: the disc's files. `overlays`: the Lua mods, for the races they add.
     explicit Flow(Disc& d, const std::string& language = "US", const std::string& data_dir = {}, bool console_card = true, const std::string& new_card = {},
                   const std::string& region = {}, menu::FileReader files = {}, std::shared_ptr<const campaign::Resolved> career = {},
-                  gt3r::overlay::Host* overlays = nullptr)
+                  gt4r::mods::Host* overlays = nullptr)
         : disc(d) {
         menu::Runtime::Config config;
         config.overlays = overlays;

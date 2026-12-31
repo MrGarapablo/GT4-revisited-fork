@@ -1,3 +1,4 @@
+#include "gt4r/mods/lua.h"
 // main::game and the classes of the game's state as the scripts see them: MGame, MOption,
 // MGarage, MCarData, MCourseData, MDatabase, MMemoryCardManager, MSound, MSystem and the
 // smaller ones (MCarGarage: game_car.cpp; the calendar and the records: game_records.cpp;

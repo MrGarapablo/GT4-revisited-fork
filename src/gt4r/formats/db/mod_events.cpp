@@ -199,7 +199,7 @@ ModEventHall mod_event_hall(const std::string& league) {
 }
 
 ModEvents ModEvents::build(SpecDb& db, std::string_view list,
-                           const std::vector<gt3r::overlay::EventRaceAddition>& extra_races) {
+                           const std::vector<gt4r::mods::EventRaceAddition>& extra_races) {
     ModEvents out;
     std::map<std::string, std::string> codes, title_names; // series and levelled title names -> the file that has them
     const Labels* races = db.labels("RACE");
@@ -646,7 +646,7 @@ ModEvents ModEvents::build(SpecDb& db, std::string_view list,
         out.series_.push_back(std::move(s));
         out.statuses_.push_back(std::move(st));
     }
-    for (const gt3r::overlay::EventRaceAddition& a : extra_races) {
+    for (const gt4r::mods::EventRaceAddition& a : extra_races) {
         auto skip = [&a](const char* why) {
             LOG_WARN("Added race %s of %s (%s): %s", a.id.c_str(), a.series.c_str(), a.mod.c_str(), why);
         };
